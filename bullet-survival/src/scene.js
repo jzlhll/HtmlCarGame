@@ -6,6 +6,7 @@ export class FlightScene {
     this.container = container;
     this.game = game;
     this.displayedGame = game;
+    this.blend = 1;
     this.renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true, powerPreference: 'low-power' });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75));
     this.renderer.setClearColor(0x071316, 0);
@@ -15,7 +16,7 @@ export class FlightScene {
     this.scene = new THREE.Scene();
     this.camera = new THREE.OrthographicCamera(-60, 60, 50, -50, 0.1, 100);
     this.camera.position.z = 50;
-    this.matrix = new THREE.Object3D();
+    this.matrix = new THREE.Matrix4().makeScale(3.3, 3.3, 1);
     this.bulletMesh = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1), new THREE.ShaderMaterial({
       transparent: true, depthWrite: false,
       vertexShader: 'varying vec2 vUv; void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*instanceMatrix*vec4(position,1.0);}',
@@ -71,13 +72,16 @@ export class FlightScene {
     const width = this.container.clientWidth;
     const height = this.container.clientHeight;
     if (!width || !height) return;
+    const pixelRatio = Math.min(window.devicePixelRatio || 1, 1.75);
+    if (width === this.width && height === this.height && pixelRatio === this.pixelRatio) return;
     const scale = Math.max(WORLD.width / width, WORLD.height / height);
     this.width = width;
     this.height = height;
+    this.pixelRatio = pixelRatio;
     this.game.setBounds(width * scale, height * scale);
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75));
+    if (this.renderer.getPixelRatio() !== pixelRatio) this.renderer.setPixelRatio(pixelRatio);
     this.renderer.setSize(width, height);
-    this.render(this.displayedGame);
+    this.render(this.displayedGame, 0, this.blend);
   }
 
   burst(x, y) {
@@ -92,8 +96,10 @@ export class FlightScene {
     }
   }
 
-  render(game, dt = 0) {
+  render(game, dt = 0, blend = 1) {
     this.displayedGame = game;
+    this.blend = blend;
+    const interpolate = game === this.game && blend < 1;
     if (this.camera.right !== game.bounds.width / 2 || this.camera.top !== game.bounds.height / 2) {
       this.camera.left = -game.bounds.width / 2;
       this.camera.right = game.bounds.width / 2;
@@ -105,17 +111,25 @@ export class FlightScene {
     let count = 0;
     for (const bullet of preview ? this.preview : game.bullets) {
       if (!bullet.active) continue;
-      this.matrix.position.set(preview ? bullet.x * game.bounds.width / WORLD.width : bullet.x, preview ? bullet.y * game.bounds.height / WORLD.height : bullet.y, 2);
-      this.matrix.scale.set(3.3, 3.3, 1);
-      this.matrix.updateMatrix();
-      this.bulletMesh.setMatrixAt(count++, this.matrix.matrix);
+      const x = preview ? bullet.x * game.bounds.width / WORLD.width : interpolate ? bullet.previousX + (bullet.x - bullet.previousX) * blend : bullet.x;
+      const y = preview ? bullet.y * game.bounds.height / WORLD.height : interpolate ? bullet.previousY + (bullet.y - bullet.previousY) * blend : bullet.y;
+      this.matrix.setPosition(x, y, 2);
+      this.bulletMesh.setMatrixAt(count++, this.matrix);
     }
     this.bulletMesh.count = count;
-    this.bulletMesh.instanceMatrix.needsUpdate = true;
-    this.plane.position.set(game.player.x, game.player.y, 3);
-    this.plane.rotation.z = -game.player.dx * 0.12;
+    if (count > 0) {
+      this.bulletMesh.instanceMatrix.clearUpdateRanges();
+      this.bulletMesh.instanceMatrix.addUpdateRange(0, count * 16);
+      this.bulletMesh.instanceMatrix.needsUpdate = true;
+    }
+    const player = game.player;
+    const playerX = interpolate ? player.previousX + (player.x - player.previousX) * blend : player.x;
+    const playerY = interpolate ? player.previousY + (player.y - player.previousY) * blend : player.y;
+    const playerDx = interpolate ? player.previousDx + (player.dx - player.previousDx) * blend : player.dx;
+    this.plane.position.set(playerX, playerY, 3);
+    this.plane.rotation.z = -playerDx * 0.12;
     this.plane.visible = !['over', 'returning'].includes(game.state);
-    this.halo.position.set(game.player.x, game.player.y, 1);
+    this.halo.position.set(playerX, playerY, 1);
     this.halo.visible = this.plane.visible;
     if (this.explosionTime < 1) {
       this.explosionTime += dt;

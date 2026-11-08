@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "方块时光 · Three.js 经典与无尽残局俄罗斯方块",
+  "description": "传统俄罗斯方块 · Three.js 经典与无尽残局俄罗斯方块",
   "scripts": {
     "start": "node scripts/serve.mjs",
     "prepare:pages": "node scripts/prepare-pages.mjs"

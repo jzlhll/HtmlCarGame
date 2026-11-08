@@ -2,6 +2,7 @@ export class FlightInput {
   constructor(joystick) {
     this.keys = new Set();
     this.stick = { x: 0, y: 0 };
+    this.movement = { x: 0, y: 0 };
     this.pointer = null;
     this.joystick = joystick;
     this.thumb = joystick.querySelector('.joystick-thumb');
@@ -47,7 +48,9 @@ export class FlightInput {
     let y = Number(this.keys.has('ArrowUp')) - Number(this.keys.has('ArrowDown')) + this.stick.y;
     const length = Math.hypot(x, y);
     if (length > 1) { x /= length; y /= length; }
-    return { x, y };
+    this.movement.x = x;
+    this.movement.y = y;
+    return this.movement;
   }
 
   clear() {

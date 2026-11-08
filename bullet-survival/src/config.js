@@ -1,5 +1,5 @@
 export const APP_VERSION = 'v1.0.0';
-export const WORLD = { width: 120, height: 100, playerRadius: 0.7, bulletRadius: 0.56, playerSpeed: 32 };
+export const WORLD = { width: 120, height: 100, playerRadius: 0.7, bulletRadius: 0.56, playerSpeed: 64 };
 export const GAME = { goal: 20, step: 1 / 120, maxBullets: 480, maxFrame: 0.1, countdown: 4, expandDuration: 2.5, collapseDuration: 2 };
 export const MODES = {
   practice: { label: '练习', rate: 5, acceleration: 0.3, speed: 15, maxRate: 22, maxSpeed: 25 },

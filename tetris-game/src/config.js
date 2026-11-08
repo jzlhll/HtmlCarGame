@@ -1,13 +1,25 @@
 export const APP_VERSION = '1.0.0';
-export const SAVE_VERSION = 1;
+export const SAVE_VERSION = 3;
 export const WIDTH = 10;
 export const HEIGHT = 20;
 export const CLASSIC_PERIOD = 120000;
 export const PUZZLE_PERIOD = 150000;
 export const LOCK_DELAY = 350;
+export const CLEAR_SCORES = [0, 10, 24, 42, 60];
+export const CLEAR_SLOW_DURATION = 500;
 export const SPEEDS = [900, 720, 560, 420, 310, 220, 150];
 export const CLASSIC_KINDS = ['I', 'O', 'T', 'S', 'Z', 'J', 'L'];
 export const PUZZLE_KINDS = [...CLASSIC_KINDS, 'I2', 'L3', 'T5'];
+
+export const PIECE_COLORS = {
+  I: '#76bdc7', O: '#d5b875', T: '#b3a0d0', S: '#8bbb9b',
+  Z: '#ce9395', J: '#88a9d3', L: '#d4a37c',
+  I2: '#70b7a9', L3: '#ce9cbe', T5: '#b4bf80',
+  bonus: '#dfca8b', G: '#718390',
+};
+
+// 每格拥有独立的颜色快照，消行与碎片不依赖仍然完整的形状对象。
+export function createCell(kind, color = PIECE_COLORS[kind]) { return { kind, color }; }
 
 const patterns = {
   I: ['1111'], O: ['11', '11'], T: ['111', '010'],

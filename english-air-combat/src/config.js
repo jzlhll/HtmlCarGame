@@ -12,7 +12,9 @@ export const RENDERING = {
 export const levelMode = (level,touchMode=false,firstMode='combat') => level%2===1?firstMode:firstMode==='combat'?'assembly':'combat';
 export const ASSEMBLY = {
   stageSeconds:[90,90],introSeconds:[5,3],roundsPerStage:2,stageWordCounts:[6,12],maxParts:3,maxChecks:3,
-  visuals:{nova:{burstAt:.32,settleAt:.94,sparks:64,debris:28},turnSeconds:[58,94],flightSeconds:.65,escortScale:.7,enemyPeriodSeconds:[9,15],enemyDriftRatio:.05,enemyRowHeight:120,enemyMinModelHeight:32,fragmentFont:28,touchFragmentFont:24}
+  drag:{threshold:5,edge:44,scrollSpeed:420},
+  scatter:{compactWidth:720,gap:12,attempts:600,fillRatio:.52,fragmentHeight:72,assembledHeight:56,fragmentWidth:[90,180],collectorWidth:[184,200],collectorWidthRatio:.64},
+  visuals:{nova:{burstAt:.32,settleAt:.94,sparks:64,debris:28},turnSeconds:[58,94],flightSeconds:.65,escortScale:.7,enemyPeriodSeconds:[9,15],enemyDriftRatio:.05,enemyRowHeight:120,enemyMinModelHeight:32,fragmentFont:34,touchFragmentFont:30,assembledFont:26,touchAssembledFont:24}
 };
 export const LEVELS = { durationSeconds: 270, libraryExtraSeconds: {primary:0,intermediate:15,cet4:30,cet6:45}, spawnReferenceDurationSeconds: 300, wordCount: 12 };
 export const BOSSES = { durationSeconds: 60, miniFaces: 3, finalFaces: 4, turnSeconds: 0.6, xRange: 275, yRange: 45.5, xAngularSpeed: 0.16, yAngularSpeed: 0.45, centerY: 350, miniCrates: 3, finalCrates: 5, victorySeconds: 5 };
@@ -69,7 +71,17 @@ export const BACKGROUND = {
   textureWidth: 512, textureHeight: 256, galaxyStars: 6000,
   maskOpacity: 0.52, menuMaskOpacity: 0.28
 };
-export const AUDIO = { masterVolume: 0.35, maxShotsPerSecond: 8, speechRate: 0.75, speechPitch: 1.08, speechVolume: 0.85, speechVoicesMilliseconds: 1000, speechStartMilliseconds: 1400, speechRetryMilliseconds: 80, speechFallbackVoices: 2, speechMaxAttempts: 7 };
+export const AUDIO = {
+  masterVolume:0.35,maxShotsPerSecond:8,speechRate:0.75,speechPitch:1.08,speechVolume:0.85,speechVoicesMilliseconds:1000,speechStartMilliseconds:1400,speechRetryMilliseconds:80,speechFallbackVoices:2,speechMaxAttempts:7,
+  supernova:{duration:1.35,noiseGain:.24,noiseFrom:2600,noiseTo:140,bassGain:.28,bassFrom:92,bassTo:28,sparkles:[523.25,783.99,1046.5],sparkleGain:.065,sparkleDelay:.07,sparkleDuration:.55},
+  formation:{duration:1.15,noiseGain:.055,noiseFrom:350,noiseTo:1800,notes:[196,246.94,293.66,392],noteDelay:.11,noteDuration:.75,noteGain:.075},
+  music:{tempo:72,beatsPerBar:4,volume:.42,relativeVolume:.5,fadeInSeconds:3,fadeOutSeconds:4,restSeconds:5,leadSeconds:.04,lookAheadSeconds:.25,schedulerMilliseconds:100,
+    melodyGain:.12,arpeggioGain:.045,padGain:.035,noteAttackSeconds:.04,padAttackSeconds:.7,
+    chords:[[48,55,60,64],[45,52,57,60],[41,48,53,57],[43,50,55,59],[40,47,52,55],[45,52,57,60],[38,45,50,53],[43,50,55,62]],
+    arpeggio:[0,2,1,3,2,1,3,2],
+    melody:[[76,null,79,76],[72,71,69,null],[69,72,76,72],[71,null,74,71],[67,71,76,null],[72,71,69,64],[65,69,74,72],[71,null,67,null],[76,79,81,79],[76,72,69,null],[69,72,77,76],[74,71,67,null],[71,76,79,76],[72,null,69,64],[65,69,72,74],[71,67,60,null]]
+  }
+};
 export const SCORES = { limit: 10 };
 // 只压缩普通出题时间，两个 Boss 各保留完整作答时段。
 export function combatTiming(libraryId){
@@ -88,7 +100,10 @@ export function validateConfig() {
   const nova=ASSEMBLY.visuals.nova;
   if(!positive(nova.burstAt)||nova.burstAt>=nova.settleAt||nova.settleAt>1||![nova.sparks,nova.debris].every(value=>Number.isInteger(value)&&value>0&&value<=96))throw new Error('Invalid supernova configuration');
   if(!positive(ASSEMBLY.visuals.escortScale)||ASSEMBLY.visuals.escortScale>1)throw new Error('Invalid escort visual scale');
+  if(!Object.values(ASSEMBLY.drag).every(positive)||!positive(ASSEMBLY.scatter.gap)||!positive(ASSEMBLY.scatter.fillRatio)||ASSEMBLY.scatter.fillRatio>=1||!Number.isInteger(ASSEMBLY.scatter.attempts)||ASSEMBLY.scatter.attempts<1)throw new Error('Invalid assembly drag configuration');
   if(ASSEMBLY.visuals.turnSeconds.length!==2||!ASSEMBLY.visuals.turnSeconds.every(positive)||ASSEMBLY.visuals.turnSeconds[0]>ASSEMBLY.visuals.turnSeconds[1])throw new Error('Invalid assembly motion configuration');
+  const music=AUDIO.music,musicSeconds=music.melody.length*music.beatsPerBar*60/music.tempo;
+  if(!positive(music.relativeVolume)||music.relativeVolume>1||![music.tempo,music.beatsPerBar,music.fadeInSeconds,music.fadeOutSeconds,music.restSeconds,music.lookAheadSeconds,music.schedulerMilliseconds].every(positive)||music.fadeInSeconds+music.fadeOutSeconds>=musicSeconds||music.schedulerMilliseconds/1000>=music.lookAheadSeconds||!music.chords.length||music.melody.some(bar=>bar.length!==music.beatsPerBar))throw new Error('Invalid background music configuration');
   for(const id of Object.keys(LEVELS.libraryExtraSeconds)){const timing=combatTiming(id);if(!positive(timing.miniAt)||timing.miniAt+BOSSES.durationSeconds>=timing.finalAt||!timing.spawnIntervalSeconds.every(positive))throw new Error('Invalid combat timing configuration');}
   if (!Number.isInteger(LEVELS.wordCount)||LEVELS.wordCount<Math.max(BOSSES.miniFaces,BOSSES.finalFaces)) throw new Error('Invalid level vocabulary count');
   if(!positive(WORLD.playWidthScale)||WORLD.playWidthScale<1||!positive(LETTERS.shotCountRatio)||LETTERS.shotCountRatio>1||!Number.isInteger(LETTERS.shotCountMultiple)||LETTERS.shotCountMultiple<1)throw new Error('Invalid playfield or letter shot configuration');

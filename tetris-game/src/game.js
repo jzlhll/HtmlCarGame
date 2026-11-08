@@ -1,13 +1,13 @@
-import { WIDTH, HEIGHT, CLASSIC_PERIOD, PUZZLE_PERIOD, LOCK_DELAY, CLASSIC_KINDS, PUZZLE_KINDS, cellsOf, dropInterval } from './config.js';
+import { WIDTH, HEIGHT, CLASSIC_PERIOD, PUZZLE_PERIOD, LOCK_DELAY, CLEAR_SCORES, CLEAR_SLOW_DURATION, SPEEDS, CLASSIC_KINDS, PUZZLE_KINDS, PIECE_COLORS, createCell, cellsOf, dropInterval } from './config.js';
 
 export class Game {
-  constructor(mode, initialSpeed = 1, seed = crypto.getRandomValues(new Uint32Array(1))[0]) {
+  constructor(mode, seed = crypto.getRandomValues(new Uint32Array(1))[0]) {
     this.state = {
-      mode, status: 'ready', initialSpeed: mode === 'classic' ? 1 : initialSpeed,
-      speed: mode === 'classic' ? 1 : initialSpeed, level: 1, elapsed: 0, periodElapsed: 0,
+      mode, status: 'ready', initialSpeed: 1,
+      speed: 1, level: 1, elapsed: 0, periodElapsed: 0,
       score: 0, lines: 0, pieces: 0, rng: seed || 1, bag: [], queue: [],
       board: Array.from({ length: HEIGHT }, () => Array(WIDTH).fill('')),
-      active: null, fallElapsed: 0, lockElapsed: 0, lockResets: 0,
+      active: null, fallElapsed: 0, lockElapsed: 0, lockResets: 0, spawnSlowRemaining: 0,
       bonusRemaining: 0, bonusPending: false,
     };
     this.events = [];
@@ -16,9 +16,9 @@ export class Game {
       for (let y = HEIGHT - 6; y < HEIGHT; y++) {
         const hole = Math.floor(this.random() * WIDTH);
         for (let x = 0; x < WIDTH; x++) {
-          this.state.board[y][x] = x !== hole && this.random() < 0.73 ? 'G' : '';
+          this.state.board[y][x] = x !== hole && this.random() < 0.73 ? createCell('G') : '';
         }
-        if (this.state.board[y].every(value => !value)) this.state.board[y][(hole + 1) % WIDTH] = 'G';
+        if (this.state.board[y].every(value => !value)) this.state.board[y][(hole + 1) % WIDTH] = createCell('G');
       }
       this.state.bonusRemaining = this.nextBonusInterval();
     }
@@ -60,7 +60,7 @@ export class Game {
       s.queue.push(this.draw());
     }
     const width = Math.max(...cellsOf({ kind, rotation: 0 }).map(cell => cell[0])) + 1;
-    s.active = { kind, rotation: 0, x: Math.floor((WIDTH - width) / 2), y: 0 };
+    s.active = { kind, color: PIECE_COLORS[kind], rotation: 0, x: Math.floor((WIDTH - width) / 2), y: 0 };
     s.fallElapsed = 0; s.lockElapsed = 0; s.lockResets = 0;
     if (!this.fits(s.active)) this.finish('gameOver');
     this.revision++;
@@ -123,7 +123,6 @@ export class Game {
     if (s.status !== 'playing') return;
     const y = this.landingY();
     if (y === null) { this.events.push('noSpace'); return; }
-    s.score += (y - s.active.y) * 2;
     s.active.y = y;
     this.lock();
   }
@@ -131,13 +130,21 @@ export class Game {
   lock() {
     const s = this.state, a = s.active;
     let count = 0;
+    const clearedCells = [];
     if (a.kind === 'bonus') {
       if (s.board[a.y][a.x] || this.landingY() !== a.y) return;
+      for (let x = 0; x < WIDTH; x++) {
+        const cell = s.board[a.y][x] || (x === a.x ? createCell('bonus', a.color) : null);
+        if (cell) clearedCells.push({ x, y: a.y, ...cell });
+      }
       s.board.splice(a.y, 1);
       count = 1;
       this.events.push('starClear');
     } else {
-      for (const [x, y] of cellsOf(a)) s.board[a.y + y][a.x + x] = a.kind;
+      for (const [x, y] of cellsOf(a)) s.board[a.y + y][a.x + x] = createCell(a.kind, a.color);
+      for (let y = 0; y < HEIGHT; y++) {
+        if (s.board[y].every(Boolean)) for (let x = 0; x < WIDTH; x++) clearedCells.push({ x, y, ...s.board[y][x] });
+      }
       const remaining = s.board.filter(row => !row.every(Boolean));
       count = HEIGHT - remaining.length;
       s.board = remaining;
@@ -145,9 +152,13 @@ export class Game {
     }
     while (s.board.length < HEIGHT) s.board.unshift(Array(WIDTH).fill(''));
     s.lines += count;
-    s.score += ([0, 100, 300, 500, 800, 1200][count] || count * 300) * s.speed;
+    const points = CLEAR_SCORES[count] || 0;
+    s.score += points;
     s.pieces++;
     this.spawn();
+    // 消行反馈与下一块并行，仅短暂放慢下一块，不暂停输入或计时。
+    s.spawnSlowRemaining = count ? CLEAR_SLOW_DURATION : 0;
+    if (count) this.events.push({ type: 'clearEffect', cells: clearedCells, lines: count, points });
     this.events.push('checkpoint');
     this.revision++;
   }
@@ -181,17 +192,25 @@ export class Game {
       s.bonusRemaining = Math.max(0, s.bonusRemaining - dt);
       if (s.bonusRemaining === 0) { s.bonusPending = true; this.events.push('bonusReady'); this.revision++; }
     }
-    const interval = softDrop ? Math.min(45, dropInterval(s.speed)) : dropInterval(s.speed);
-    if (softDrop && !this.softDropping) s.fallElapsed = Math.min(s.fallElapsed, interval);
+    let interval = softDrop ? Math.min(45, dropInterval(s.speed)) : dropInterval(s.speed);
+    if (s.spawnSlowRemaining > 0) {
+      const slowTime = Math.min(dt, s.spawnSlowRemaining);
+      s.spawnSlowRemaining -= slowTime;
+      s.fallElapsed += slowTime;
+      // 减速期间统一按一级累计，恢复时换算进度，避免补落多格。
+      if (s.spawnSlowRemaining > 0) interval = SPEEDS[0];
+      else s.fallElapsed = s.fallElapsed / SPEEDS[0] * interval + dt - slowTime;
+    } else {
+      if (softDrop && !this.softDropping) s.fallElapsed = Math.min(s.fallElapsed, interval);
+      s.fallElapsed += dt;
+    }
     this.softDropping = softDrop;
-    s.fallElapsed += dt;
     while (s.fallElapsed >= interval) {
       s.fallElapsed -= interval;
       const target = this.landingY();
       if (target !== null && target > s.active.y) {
         s.active.y++;
         s.lockElapsed = 0;
-        if (softDrop) s.score++;
         this.revision++;
       }
     }

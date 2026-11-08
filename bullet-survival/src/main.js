@@ -5,6 +5,8 @@ import { FlightAudio } from './audio.js';
 import { FlightReplay } from './replay.js';
 
 const $ = id => document.getElementById(id);
+const timerInteger = $('timer').firstChild;
+const timerDecimal = $('timer').querySelector('span');
 const game = new SurvivalGame();
 const input = new FlightInput($('joystick'));
 const audio = new FlightAudio();
@@ -108,7 +110,8 @@ function updateHUD() {
   document.body.dataset.controls = String(controlsReady);
   document.querySelector('.sidebar').inert = !['ready', 'over'].includes(game.state);
   const [integer, decimal] = display.time.toFixed(2).padStart(5, '0').split('.');
-  $('timer').innerHTML = `${integer}<span>.${decimal}</span>`;
+  if (timerInteger.nodeValue !== integer) timerInteger.nodeValue = integer;
+  if (timerDecimal.textContent !== `.${decimal}`) timerDecimal.textContent = `.${decimal}`;
   $('bullet-count').textContent = String(display.count).padStart(3, '0');
   $('progress').style.width = `${Math.min(100, display.time / GAME.goal * 100)}%`;
   $('progress').setAttribute('aria-valuenow', String(Math.min(20, Math.floor(display.time))));
@@ -123,8 +126,12 @@ function updateHUD() {
   $('milestone').hidden = game.state !== 'playing' || game.time < 20 || game.time > 22;
   $('pause').disabled = ['ready', 'returning', 'over'].includes(game.state);
   if (view) $('start').disabled = game.state === 'returning';
-  $('pause').innerHTML = game.state === 'paused' ? '▷ <span>继续</span>' : 'Ⅱ <span>暂停</span>';
-  $('pause').setAttribute('aria-label', game.state === 'paused' ? '继续游戏' : '暂停游戏');
+  const pauseLabel = game.state === 'paused' ? '继续游戏' : '暂停游戏';
+  if ($('pause').getAttribute('aria-label') !== pauseLabel) {
+    $('pause').firstChild.nodeValue = game.state === 'paused' ? '▷ ' : 'Ⅱ ';
+    $('pause').querySelector('span').textContent = game.state === 'paused' ? '继续' : '暂停';
+    $('pause').setAttribute('aria-label', pauseLabel);
+  }
 }
 
 function start() {
@@ -154,7 +161,6 @@ function pause() {
   suspendedState = game.state;
   game.state = 'paused';
   input.clear();
-  accumulator = 0;
   $('overlay-tag').textContent = 'TAKE A BREATH';
   $('overlay-title').textContent = '空域已暂停';
   $('overlay-description').textContent = '调整呼吸，准备好再回到飞行。';
@@ -163,14 +169,13 @@ function pause() {
   $('start-hint').innerHTML = '按 <kbd>ESC</kbd> 或 <kbd>SPACE</kbd> 继续';
   $('overlay').hidden = false;
   updateHUD();
-  view.render(game);
 }
 
 function resume() {
   if (game.state !== 'paused') return;
   game.state = suspendedState;
   input.clear();
-  accumulator = 0;
+  // 保留帧间余量，恢复时从暂停画面继续，避免插值回退。
   lastFrame = performance.now();
   audio.unlock();
   $('overlay').hidden = true;
@@ -267,7 +272,8 @@ function frame(now) {
       }
     }
     updateLayoutAnimation();
-    view.render(game, dt);
+    const blend = game.state === 'playing' || game.state === 'countdown' ? accumulator / GAME.step : 1;
+    view.render(game, dt, blend);
     if (now - lastUI > 50) { updateHUD(); lastUI = now; }
   } else if (['ready', 'over'].includes(game.state) && !document.hidden && document.hasFocus()) {
     const wasPlaying = replay.playing;

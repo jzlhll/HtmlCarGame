@@ -4,8 +4,8 @@ const clamp = (value, low, high) => Math.max(low, Math.min(high, value));
 
 export class SurvivalGame {
   constructor() {
-    this.bullets = Array.from({ length: GAME.maxBullets }, () => ({ active: false, id: 0, x: 0, y: 0, vx: 0, vy: 0 }));
-    this.player = { x: 0, y: 0, dx: 0, dy: 0 };
+    this.bullets = Array.from({ length: GAME.maxBullets }, () => ({ active: false, id: 0, x: 0, y: 0, previousX: 0, previousY: 0, vx: 0, vy: 0 }));
+    this.player = { x: 0, y: 0, previousX: 0, previousY: 0, dx: 0, dy: 0, previousDx: 0 };
     this.bounds = { width: WORLD.width, height: WORLD.height };
     this.mode = 'normal';
     this.reset();
@@ -22,6 +22,7 @@ export class SurvivalGame {
     this.dodged = 0;
     this.crossedGoal = false;
     this.player.x = this.player.y = this.player.dx = this.player.dy = 0;
+    this.player.previousX = this.player.previousY = this.player.previousDx = 0;
     for (const bullet of this.bullets) bullet.active = false;
     this.state = 'countdown';
   }
@@ -40,7 +41,7 @@ export class SurvivalGame {
     const distance = Math.hypot(targetX - x, targetY - y);
     const mode = MODES[this.mode];
     const speed = Math.min(mode.maxSpeed, mode.speed + this.time * 0.2) * (0.85 + Math.random() * 0.3);
-    Object.assign(bullet, { active: true, id: ++this.bulletId, x, y, vx: (targetX - x) / distance * speed, vy: (targetY - y) / distance * speed });
+    Object.assign(bullet, { active: true, id: ++this.bulletId, x, y, previousX: x, previousY: y, vx: (targetX - x) / distance * speed, vy: (targetY - y) / distance * speed });
     this.count++;
   }
 
@@ -49,6 +50,8 @@ export class SurvivalGame {
     this.bounds.height = height;
     this.player.x = clamp(this.player.x, -width / 2 + 2, width / 2 - 2);
     this.player.y = clamp(this.player.y, -height / 2 + 2, height / 2 - 2);
+    this.player.previousX = clamp(this.player.previousX, -width / 2 + 2, width / 2 - 2);
+    this.player.previousY = clamp(this.player.previousY, -height / 2 + 2, height / 2 - 2);
   }
 
   movePlayer(dt, input) {
@@ -64,13 +67,17 @@ export class SurvivalGame {
       if (this.returnTime < 1e-8) { this.returnTime = 0; this.state = 'over'; }
       return;
     }
+    if (this.state !== 'countdown' && this.state !== 'playing') return;
+    // 渲染在相邻两次模拟结果间插值，碰撞仍使用固定步长的真实位置。
+    this.player.previousX = this.player.x;
+    this.player.previousY = this.player.y;
+    this.player.previousDx = this.player.dx;
     if (this.state === 'countdown') {
       this.countdown = Math.max(0, this.countdown - dt);
       if (this.countdown <= GAME.countdown - GAME.expandDuration + 1e-8) this.movePlayer(dt, input);
       if (this.countdown < 1e-8) { this.countdown = 0; this.state = 'playing'; }
       return;
     }
-    if (this.state !== 'playing') return;
     const oldX = this.player.x;
     const oldY = this.player.y;
     this.movePlayer(dt, input);
@@ -82,6 +89,8 @@ export class SurvivalGame {
       // 在子弹与飞机的相对运动线段上检测，避免低帧率时穿透。
       const startX = bullet.x - oldX;
       const startY = bullet.y - oldY;
+      bullet.previousX = bullet.x;
+      bullet.previousY = bullet.y;
       bullet.x += bullet.vx * dt;
       bullet.y += bullet.vy * dt;
       const moveX = bullet.x - this.player.x - startX;

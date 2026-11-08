@@ -11,7 +11,7 @@
 | bootstrap.js | 数据初始化、资源准备、固定逻辑步、帧调度、失焦与复习冻结 |
 | config.js | 关卡、Boss、幸运箱、复习、弹体、容量与视觉参数 |
 | input.js | 持键优先级、输入段、数字选格、Shift 炮弹、退格删除、菜单隔离 |
-| assembly.js / assembly-view.js / assembly-flight.js | 桌面与触屏碎片关的碎片组装与护航编队的独立判题、计时、三次验证、预备 DOM 与 SVG 线段 |
+| assembly.js / assembly-view.js / assembly-drag.js / assembly-flight.js | 桌面与触屏碎片关的碎片组装与护航编队的独立判题、随机散布、指针拖拽插入与排序、计时、三次验证、预备 DOM 与 SVG 线段 |
 | game.js | 关卡词池、飞机与 Boss 状态、幸运箱、碰撞、独立结果、作答快照及单次结算 |
 | recap.js | 作答快照、按词合并去重及星空错题回顾标记 |
 | vocabulary.js / vocabulary-data.js / vocabulary-*.js | 四阶段词表、英中例子、来源、分组配额、当前库历史权重与洗牌袋 |
@@ -27,7 +27,7 @@
 | learning-db.js | IndexedDB 每词汇总、每次明细、按局防重复事务 |
 | speech.js | 自然英语语音选择、按需朗读、取消及失败提示 |
 | ui.js / style.css | 首页主题词、居中开局、统一玩法介绍、预习、战斗 HUD、复习结算、学习分页与明细 |
-| audio.js | Web Audio 实时合成事件音效 |
+| audio.js | Web Audio合成事件音效、轻柔配乐短窗口调度、渐强渐弱与五秒间隔、统一音量与取消 |
 | scripts/prepare-pages.mjs | 静态模块白名单、版本和体积校验，不自动发布 |
 
 Input 清空后，playing 中的字母与允许移动的方向键可通过后续长按事件重新登记；已登记按键不重复切换输入段。暂停／继续、选格、删除、撤销及 Shift 单发操作仍忽略长按事件，暂停时长按不能自动继续。桌面空战中，焦点位于页脚音量、画质或减少闪烁控件时，下一次游戏按键将焦点交回 #app 并执行该操作；普通文本输入、菜单、碎片模式与手机点选沿用控件输入隔离，系统快捷键和输入法组合事件保持过滤。

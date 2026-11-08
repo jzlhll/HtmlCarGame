@@ -31,8 +31,8 @@ export function splitWord(word){
 
 // 四轮内容与视觉随机流在开局准备，出场动画不扣答题时间。
 export class AssemblyRound {
-  constructor(roster,seed,onRecord){
-    this.roster=roster;this.random=createRandom(seed^0x41535345);this.onRecord=onRecord;this.roundIndex=-1;this.done=false;this.version=0;
+  constructor(roster,seed,onRecord,onCue=()=>{}){
+    this.roster=roster;this.random=createRandom(seed^0x41535345);this.onRecord=onRecord;this.onCue=onCue;this.roundIndex=-1;this.done=false;this.version=0;
     const spellingCount=ASSEMBLY.stageWordCounts[0],order=shuffle([...roster],this.random),visualRandom=createRandom(seed^0x4e4f5641);
     if(spellingCount*ASSEMBLY.roundsPerStage!==roster.length||ASSEMBLY.stageWordCounts[1]!==roster.length||new Set(roster.map(entry=>entry.id)).size!==roster.length)throw new Error('Invalid assembly roster coverage');
     this.rounds=Array.from({length:ASSEMBLY.roundsPerStage*ASSEMBLY.stageSeconds.length},(_,index)=>{
@@ -46,18 +46,21 @@ export class AssemblyRound {
   beginStage(){
     this.roundIndex++;this.stage=Math.floor(this.roundIndex/ASSEMBLY.roundsPerStage)+1;this.remaining=ASSEMBLY.stageSeconds[this.stage-1];this.introDuration=ASSEMBLY.introSeconds[this.stage-1];this.introRemaining=this.introDuration;this.time=0;this.attempts=0;this.pending=null;this.shot=null;
     this.assignments=new Map();this.solved=new Set();this.finishedRecords=new Set();this.removedFragments=new Set();this.removedMeteors=new Set();
-    Object.assign(this,this.rounds[this.roundIndex]);this.enemyAges=new Map(this.enemies.map(enemy=>[enemy.id,0]));this.version++;
+    Object.assign(this,this.rounds[this.roundIndex]);this.enemyAges=new Map(this.enemies.map(enemy=>[enemy.id,0]));this.version++;if(this.stage===2)this.onCue('formation');
   }
   get allAssigned(){return !this.introRemaining&&!this.shot&&this.assignments.size+this.solved.size===this.entries.length&&(this.stage===2||this.used.size+this.removedFragments.size===this.fragments.length);}
   get checksLeft(){return ASSEMBLY.maxChecks-this.attempts;}
   get used(){return new Set([...this.assignments.values()].flat());}
   get ammunition(){const used=this.used;return this.meanings.find(entry=>!used.has('zh:'+entry.id)&&!this.removedMeteors.has('zh:'+entry.id));}
-  fragment(id){
-    if(this.done||this.introRemaining||this.stage!==1||!this.pending||this.solved.has(this.pending)||!this.fragments.some(item=>item.id===id)||this.removedFragments.has(id))return;
-    const parts=this.assignments.get(this.pending)||[],index=parts.indexOf(id);
-    if(index>=0)parts.splice(index,1);else{if(this.used.has(id))return;parts.push(id);}
-    if(parts.length)this.assignments.set(this.pending,parts);else this.assignments.delete(this.pending);
-    this.version++;
+  placeFragment(id,meaning,index){
+    if(this.done||this.introRemaining||this.stage!==1||this.solved.has(meaning)||!this.entries.some(item=>item.id===meaning)||!this.fragments.some(item=>item.id===id)||this.removedFragments.has(id))return false;
+    const parts=(this.assignments.get(meaning)||[]).filter(part=>part!==id);
+    if(!Number.isInteger(index)||index<0||index>parts.length)return false;
+    for(const [owner,assigned] of this.assignments){
+      const previous=assigned.indexOf(id);if(previous<0)continue;
+      assigned.splice(previous,1);if(!assigned.length)this.assignments.delete(owner);break;
+    }
+    parts.splice(index,0,id);this.assignments.set(meaning,parts);this.pending=meaning;this.version++;return true;
   }
   meaning(id){
     if(this.done||this.introRemaining||this.stage!==1||this.solved.has(id)||!this.entries.some(item=>item.id===id))return;
@@ -107,7 +110,9 @@ export class AssemblyRound {
   close(){if(this.done)return;for(const entry of this.entries)if(!this.finishedRecords.has(entry.id))this.record(entry,'incomplete',this.answer(entry.id));this.shot=null;this.done=true;this.version++;}
   update(dt){
     if(this.done||!Number.isFinite(dt)||dt<=0)return 0;
+    const previousTime=this.time;
     const intro=Math.min(dt,this.introRemaining);this.introRemaining=Math.max(0,this.introRemaining-intro);this.time+=intro;dt-=intro;
+    if(this.stage===1&&previousTime<this.introDuration*ASSEMBLY.visuals.nova.burstAt&&this.time>=this.introDuration*ASSEMBLY.visuals.nova.burstAt)this.onCue('supernova');
     if(intro&&this.introRemaining<1e-8){this.introRemaining=0;this.version++;}
     const active=Math.min(dt,this.remaining);this.time+=active;this.remaining=Math.max(0,this.remaining-active);
     if(this.stage===2){

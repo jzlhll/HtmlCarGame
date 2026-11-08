@@ -14,6 +14,8 @@ const animated=()=>game.state==='playing'||!ui.dialogMode&&['menu','instructions
 function requestFrame(redraw=true){sceneDirty=sceneDirty||redraw;if(!scene||!ui.metrics||inFrame||document.hidden)return;clearTimeout(reviewTimer);reviewTimer=0;if(!frameHandle){if(!activeReview)lastTime=performance.now();frameHandle=requestAnimationFrame(frame);}}
 function advanceReview(now){if(activeReview&&game.state==='review')game.updateReview(Math.min(Math.max(0,(now-lastTime)/1000),1.1));lastTime=now;activeReview=game.state==='review'&&!document.hidden&&reviewFocused;}
 function autoPause(){if(game.state==='playing'){game.pause();ui.render();}input.clear();accumulator=0;audio.stop();requestFrame();}
+window.addEventListener('pointerdown',()=>audio.unlock(),{passive:true});
+window.addEventListener('keydown',event=>{if(!event.repeat&&!event.ctrlKey&&!event.metaKey&&!event.altKey)audio.unlock();});
 window.addEventListener('blur',()=>{advanceReview(performance.now());reviewFocused=false;activeReview=false;autoPause();});
 window.addEventListener('focus',()=>{reviewFocused=true;lastTime=performance.now();requestFrame();});
 document.addEventListener('visibilitychange',()=>{advanceReview(performance.now());if(document.hidden){autoPause();cancelAnimationFrame(frameHandle);frameHandle=0;clearTimeout(reviewTimer);reviewTimer=0;activeReview=false;}else{lastTime=performance.now();requestFrame();}});

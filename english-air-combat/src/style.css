@@ -569,7 +569,7 @@ body:has(.assembly-mode:not([hidden])) .storage-notice{top:56px;bottom:auto;max-
 #assembly-mode .nova-board{isolation:isolate}
 #assembly-mode .nova-backdrop{position:absolute;inset:0;z-index:0;overflow:hidden;pointer-events:none;mask-image:linear-gradient(0deg,transparent,#000 12% 88%,transparent),linear-gradient(90deg,transparent,#000 7% 93%,transparent);mask-composite:intersect}
 #assembly-mode .nova-field{z-index:1;flex:1;min-height:0;position:relative;overflow:hidden;isolation:isolate;background:none}
-#assembly-mode .nova-fragment{position:absolute;left:0;top:0;display:grid;place-items:center;min-width:0;min-height:0;padding:7px 5px;will-change:transform;max-width:none;max-height:none;background:none;border-color:transparent;touch-action:manipulation}
+#assembly-mode .nova-fragment{position:absolute;left:0;top:0;display:grid;place-items:center;min-width:0;min-height:0;padding:7px 5px;will-change:transform;max-width:none;max-height:none;background:none;border-color:transparent;touch-action:none;width:var(--loose-width,90px);height:var(--loose-height,52px);font-size:var(--loose-font,24px);cursor:grab}
 #assembly-mode .nova-fragment.pending{opacity:.25;outline:0;background:none;box-shadow:none}
 #assembly-mode .nova-fragment.pending:after{content:none}
 #assembly-mode .nova-fragment.pending .fragment-rock{opacity:.8}
@@ -578,7 +578,7 @@ body:has(.assembly-mode:not([hidden])) .storage-notice{top:56px;bottom:auto;max-
 #assembly-mode .nova-fragment .fragment-label{font-size:inherit;line-height:1.25;white-space:normal;overflow-wrap:anywhere}
 #assembly-mode .nova-fragment{z-index:3}
 #assembly-mode .nova-fragment .fragment-label{opacity:var(--letter-reveal,1)}
-#assembly-mode .nova-fragment .rock-art{rotate:var(--birth-spin,0deg)}
+#assembly-mode .nova-fragment .rock-art{rotate:var(--birth-spin,0deg);height:80%;max-width:94%}
 #assembly-mode .nova-event{position:absolute;left:50%;top:44%;width:var(--nova-size,200px);height:var(--nova-size,200px);translate:-50% -50%;pointer-events:none;z-index:1;isolation:isolate}
 #assembly-mode .nova-aura{position:absolute;inset:-12% -135%;border-radius:50%;background:radial-gradient(ellipse,hsl(var(--planet-hue) 95% 66% / .48),hsl(calc(var(--planet-hue) + 45) 90% 54% / .15) 42%,transparent 68%);opacity:var(--aura-alpha,.2);transform:scaleX(calc(.85 + var(--charge,0) * .2 + var(--burst,0) * .6)) scaleY(calc(.8 + var(--charge,0) * .15 + var(--burst,0) * .2));mix-blend-mode:screen}
 #assembly-mode .nova-halo{position:absolute;inset:-12%;border-radius:50%;background:conic-gradient(from 20deg,transparent,#ffffff22 12%,transparent 19%,hsl(var(--planet-hue) 100% 76% / .8) 24%,transparent 30% 51%,#fff8 56%,transparent 64% 80%,hsl(var(--planet-hue) 100% 80% / .7) 86%,transparent 93%);mask-image:radial-gradient(circle,transparent 53%,#000 57%,#0009 59%,transparent 66%);opacity:calc(var(--charge,0) * var(--planet-alpha,1));transform:rotate(calc(var(--charge,0) * 125deg)) scale(calc(.92 + var(--charge,0) * .18))}
@@ -597,14 +597,24 @@ body:has(.assembly-mode:not([hidden])) .storage-notice{top:56px;bottom:auto;max-
 #assembly-mode[data-motion="still"] :is(.nova-ejecta,.nova-core,.nova-flare,.nova-shockwave,.nova-cloud,.nova-halo,.nova-fractures){display:none}
 #assembly-mode[data-motion="still"] .nova-planet{transform:none}
 #assembly-mode[data-motion="still"] .nova-aura{transform:none;opacity:.18}
-#assembly-mode .collector-dock{display:grid;grid-template-columns:repeat(var(--collector-columns,3),minmax(0,1fr));gap:8px 14px;max-height:46%;overflow:auto;flex-shrink:0;padding:3px 4px 4px;scrollbar-width:thin}
-#assembly-mode[data-intro="true"] .collector-dock{visibility:hidden}
-#assembly-mode .recovery-unit{display:flex;flex-direction:column;align-items:center;justify-content:flex-start;gap:2px;min-width:0;min-height:84px;padding:5px 10px;background:linear-gradient(0deg,#1b3e5555,transparent 80%);border:0;border-bottom:1px solid #709eb244;border-radius:6px;color:#c8dee8}
-#assembly-mode .recovery-unit.selected{background:linear-gradient(0deg,#376e8b66,transparent);border-bottom-color:#b0e4f3;box-shadow:0 5px 12px -9px #a9e9ff}
-#assembly-mode .collector-meaning{font-size:16px;line-height:1.35;overflow-wrap:anywhere}
-#assembly-mode .recovery-unit .machine-art{width:76px;height:38px;flex-shrink:0}
-#assembly-mode .collector-answer{font:600 21px/1.2 ui-monospace,monospace;color:#e1d4f7;min-height:calc(var(--answer-lines,1) * 1.2em);overflow-wrap:anywhere}
-#assembly-mode .collector-answer:empty:after{content:"· · ·";color:#6b8aa0}
+/* 碎片和释义共享随机散布的滚动场地，拼接后仍保留独立拖拽区域。 */
+#assembly-mode .nova-scroll{flex:1;min-height:0;overflow:auto;overflow-x:hidden;overscroll-behavior:contain;scrollbar-width:thin;touch-action:pan-y}
+#assembly-mode .nova-field{flex:none;min-height:100%;overflow:hidden}
+#assembly-mode .recovery-unit{position:absolute;display:flex;flex-direction:column;gap:2px;padding:5px 6px;background:linear-gradient(140deg,#17334ae8,#0b1c30d9);border:1px solid #709eb266;border-radius:12px;color:#c8dee8;box-sizing:border-box}
+#assembly-mode[data-intro="true"] .recovery-unit{visibility:hidden}
+#assembly-mode .recovery-unit.selected{border-color:#b0e4f3;box-shadow:0 0 12px #a9e9ff22}
+#assembly-mode .collector-heading{display:flex;align-items:center;justify-content:center;flex-shrink:0;width:100%;min-height:22px;padding:1px 2px;border:0;background:none;color:inherit;text-align:center}
+#assembly-mode .collector-meaning{font-size:14px;line-height:1.35;overflow-wrap:anywhere}
+#assembly-mode .collector-answer{position:relative;display:flex;align-items:center;gap:0;min-height:var(--assembled-height,56px);overflow-x:auto;overflow-y:hidden;scrollbar-width:thin;border-radius:7px;background:#020c1833;isolation:isolate}
+#assembly-mode .collector-answer[data-empty="true"]:after{content:"· · ·";margin:auto;color:#6b8aa0;font-size:20px;pointer-events:none}
+#assembly-mode .nova-fragment.attached{position:relative;left:auto;top:auto;flex-shrink:0;width:auto;height:var(--assembled-height,56px);min-width:52px;padding:6px 4px;font-size:var(--assembled-font,26px);transform:none!important;visibility:visible!important;opacity:1;--letter-reveal:1;--birth-spin:0deg}
+#assembly-mode .nova-fragment.attached .fragment-label{white-space:nowrap}
+#assembly-mode .nova-fragment.drag-source{opacity:.22}
+#assembly-mode .recovery-unit.drop-target{outline:2px solid #ffe09a;outline-offset:2px;background:#253a47f2}
+#assembly-mode .drop-marker{position:absolute;top:4px;bottom:4px;width:3px;z-index:5;background:#ffe09a;box-shadow:0 0 8px #ffd47a99;pointer-events:none;border-radius:2px}
+#assembly-mode .nova-drag-ghost{position:fixed;display:grid;place-items:center;min-width:0;min-height:0;max-height:none;padding:7px 5px;z-index:1000;pointer-events:none;opacity:.95;cursor:grabbing;filter:drop-shadow(0 5px 8px #0009)}
+#assembly-mode .nova-drag-ghost .fragment-label{font-size:inherit;white-space:nowrap;color:#fff2c9}
+#assembly-mode .nova-drag-ghost .rock-art{height:80%;max-width:94%;filter:brightness(1.35)}
 #assembly-mode .enemy-scroll{flex:1;min-height:0;overflow:auto;scrollbar-width:thin;overscroll-behavior:contain;overflow-x:hidden}
 #assembly-mode .enemy-sky{position:relative;min-height:100%;overflow:hidden}
 #assembly-mode .evil-plane{position:absolute;top:0;left:0;display:flex;flex-direction:column;align-items:center;justify-content:center;min-width:44px;min-height:44px;padding:3px 5px;gap:2px;border:0;border-radius:12px;background:none;color:#edf3fb;touch-action:manipulation;will-change:transform;transition:opacity .15s}
@@ -628,5 +638,5 @@ body:has(.assembly-mode:not([hidden])) .storage-notice{top:56px;bottom:auto;max-
 #assembly-mode .meaning-shell{position:absolute;left:0;top:0;z-index:6;pointer-events:none;border:1px solid #c0e4e8;border-radius:16px;padding:6px 12px;background:#24485fe8;box-shadow:0 0 14px #9ee3ec66;color:#f0fcff;font-size:15px;max-width:200px;text-align:center;overflow-wrap:anywhere}
 #assembly-mode[data-intro="true"] .evil-plane,#assembly-mode[data-intro="true"] .nova-fragment{pointer-events:none}
 #assembly-mode[data-intro="true"] .meaning-cannon{visibility:hidden}
-@media(max-width:719px){#assembly-mode .collector-meaning{font-size:14px}#assembly-mode .collector-answer{font-size:18px}#assembly-mode .recovery-unit{padding:4px 5px;min-height:80px}#assembly-mode .enemy-word{font-size:18px}#assembly-mode .attached-meaning{font-size:13px}#assembly-mode .cannon-dock{height:120px}#assembly-mode .ammo-caption{font-size:16px}}
-@media(orientation:landscape) and (max-height:500px){#assembly-mode .collector-dock{max-height:46%;grid-template-columns:repeat(3,minmax(0,1fr))}#assembly-mode .cannon-dock{height:94px}#assembly-mode .cannon-pivot{height:60px;width:90px;bottom:12px}#assembly-mode .ammo-caption{font-size:14px}}
+@media(max-width:719px){#assembly-mode .collector-meaning{font-size:14px}#assembly-mode .nova-fragment.attached{font-size:var(--assembled-font,26px)}#assembly-mode .enemy-word{font-size:18px}#assembly-mode .attached-meaning{font-size:13px}#assembly-mode .cannon-dock{height:120px}#assembly-mode .ammo-caption{font-size:16px}}
+@media(orientation:landscape) and (max-height:500px){#assembly-mode .cannon-dock{height:94px}#assembly-mode .cannon-pivot{height:60px;width:90px;bottom:12px}#assembly-mode .ammo-caption{font-size:14px}}

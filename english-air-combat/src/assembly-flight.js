@@ -31,8 +31,8 @@ export class AssemblyFlight {
     event.style.setProperty('--cloud-alpha',String((burst>0?1:0)*Math.sin(burst*Math.PI)*.4));
     view.fragments.forEach((node,index)=>{
       const target=positions[index],motion=this.view.fragmentMotion[index],q=clamp((t-burstAt-motion.delay)/(settleAt-burstAt-motion.delay)),p=still?1:1-(1-q)**3;
-      const dx=target.x-size.width*.5,dy=target.y-size.height*.44,length=Math.hypot(dx,dy)||1,arc=still?0:Math.sin(q*Math.PI)*(1-q)*Math.min(size.width,size.height)*motion.arc;
-      const x=size.width*.5+dx*p-dy/length*arc,y=size.height*.44+dy*p+dx/length*arc;
+      const dx=target.x-size.width*.5,dy=target.y-size.originY,length=Math.hypot(dx,dy)||1,arc=still?0:Math.sin(q*Math.PI)*(1-q)*Math.min(size.width,size.height)*motion.arc;
+      const x=size.width*.5+dx*p-dy/length*arc,y=size.originY+dy*p+dx/length*arc;
       node.style.transform='translate3d('+x+'px,'+y+'px,0) translate(-50%,-50%) scale('+(still?1:.07+.93*p)+')';node.style.visibility=q>0||!round.introRemaining?'visible':'hidden';
       node.style.setProperty('--birth-spin',still?'0deg':(1-p)*motion.spin+'deg');node.style.setProperty('--letter-reveal',still?'1':String(clamp((q-.1)/.2)));
     });
