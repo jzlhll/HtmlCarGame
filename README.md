@@ -7,6 +7,7 @@
 | [car-game](car-game/README.md) | 四季车途 | 车辆成长、吞吃升级与四季道路赛车 |
 | [low-altitude-flight](low-altitude-flight/README.md) | 低空穿越 | 客机起降、航线飞行与键盘字母位置练习 |
 | [english-air-combat](english-air-combat/README.md) | 英语空战 | 拼写空战、释义选择、碎片拼词与错题复习 |
+| [city-builder](city-builder/README.md) | 沿海小镇 | 在山、湖与海岸之间修路供水，经营住宅、工厂与街角商店 |
 | [bullet-survival](bullet-survival/README.md) | 撑过20秒 | 方向键／触屏摇杆躲避弹幕、20秒挑战与无尽生存 |
 | [thunder-strike](thunder-strike/README.md) | 雷霆突击 | Three.js 纵向卷轴射击，包含连续星区、几何弹幕和武器成长 |
 | [kids-growth-android](kids-growth-android/README.md) | 学习航站 · Android | Kotlin + WebView 离线集成、原生朗读与每日学习／游玩额度 |
