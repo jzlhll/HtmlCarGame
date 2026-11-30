@@ -8,7 +8,7 @@
 | [low-altitude-flight](low-altitude-flight/README.md) | 低空穿越 | 客机起降、航线飞行与键盘字母位置练习 |
 | [english-air-combat](english-air-combat/README.md) | 英语空战 | 拼写空战、释义选择、碎片拼词与错题复习 |
 | [bullet-survival](bullet-survival/README.md) | 撑过20秒 | 方向键／触屏摇杆躲避弹幕、20秒挑战与无尽生存 |
-| [thunder-strike](thunder-strike/README.md) | 雷霆突击 | 设计阶段的 Three.js 纵向卷轴射击游戏，包含连续星区、几何弹幕和武器成长 |
+| [thunder-strike](thunder-strike/README.md) | 雷霆突击 | Three.js 纵向卷轴射击，包含连续星区、几何弹幕和武器成长 |
 | [kids-growth-android](kids-growth-android/README.md) | 学习航站 · Android | Kotlin + WebView 离线集成、原生朗读与每日学习／游玩额度 |
 
 已提供启动脚本的网页游戏进入对应目录后安装依赖并启动，例如：

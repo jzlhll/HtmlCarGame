@@ -4,7 +4,7 @@
 - `low-altitude-flight/`：低空穿越，通过客机起降、航线飞行和键盘操作练习熟悉字母键位。
 - `english-air-combat/`：英语空战，通过拼写空战、释义选择、碎片拼词和错题复习学习英语。
 - `bullet-survival/`：撑过20秒，使用方向键或触屏摇杆驾驶小飞机，躲避四周来袭的弹幕并挑战生存时间。
-- `thunder-strike/`：雷霆突击，使用 Three.js 规划连续星区、分层视差、几何弹幕和武器成长，当前处于设计阶段。
+- `thunder-strike/`：雷霆突击，使用 Three.js 实现连续星区、分层视差、几何弹幕和武器成长。
 
 - `kids-growth-android/`：学习航站，使用 Kotlin + WebView 集成三个游戏，提供离线打包、原生朗读与每日学习时长管控。
 

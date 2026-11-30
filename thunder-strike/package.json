@@ -1,0 +1,13 @@
+{
+  "name": "thunder-strike",
+  "version": "1.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node scripts/serve.mjs",
+    "prepare:pages": "node scripts/prepare-pages.mjs"
+  },
+  "dependencies": {
+    "three": "0.186.1"
+  }
+}
