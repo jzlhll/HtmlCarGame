@@ -150,7 +150,7 @@ async function attachTrace(roadScenario) {
         const button = document.querySelector('#confirm-build');
         trace.operations.push(['repair', step, !button.disabled, document.querySelector('#preview-cost').textContent]);
         button.click();
-        document.querySelector('[data-tool="inspect"]').click();
+        document.querySelector('#finish-tool').click();
       }
       if (trace.baseline && now - trace.baseline >= ${seconds * 1000}) {
         trace.finished = true;
@@ -225,6 +225,7 @@ async function startTrial() {
     await request('Input.dispatchMouseEvent', { ...cut, type: 'mousePressed', button: 'left', clickCount: 1 });
     await request('Input.dispatchMouseEvent', { ...cut, type: 'mouseReleased', button: 'left', clickCount: 1 });
   }
+  await click('#build-button');
   await click('[data-tool="demolish"]');
   await pick();
   assert.match(await evaluate('document.querySelector("#preview-cost").textContent'), /回收 30 元/);
@@ -238,6 +239,8 @@ async function startTrial() {
     document.querySelector('#confirm-build').click();
     trace.demolitionDoneAt = performance.now();
   })()`);
+  await click('#build-button');
+  await click('[data-group="roads"]');
   await click('[data-tool="road"]');
   await pick();
   await pick();

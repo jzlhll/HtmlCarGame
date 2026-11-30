@@ -1,16 +1,23 @@
-import { applyBuild, cellKey, createCity, getOutsideEntry, getRoadConnections, getWaterConnection, inspectCell, previewBuild } from './world.js';
+import { CELL_METERS, CORRIDORS, isBridge } from './infrastructure.js';
+import { applyBuild, cellKey, createCity, demolitionLayers, findGuideSite, getOutsideEntry, getRoadConnections, getWaterConnection, inspectCell, previewBuild } from './world.js';
 import { advanceStep, advanceStepInSlices, citySummary, initializeSimulation, simulationDetails, synchronizeCity } from './simulation.js';
 import { exportCitySnapshot, importCitySnapshot, openCityStore } from './storage.js';
 import { getUtilityOverview } from './utilities.js';
-import { getTransitOverview } from './transit.js';
+import { entranceOptions } from './transit-routes.js';
+import { getTransitOverview, TRANSIT_NAMES } from './transit.js';
 import { createTransitUi } from './transit-ui.js';
 import { createTownScene } from './scene.js';
 import { getRoadHistory, getRoadTraffic } from './traffic.js';
 import { replaceTrafficReports, trafficReport } from './traffic-ui.js';
 
+import { GOODS, PLANTS } from './industry.js';
+import { createTownUi } from './town-ui.js';
+import { SIGN_COLORS, STREET_ITEMS, TREE_NAMES } from './streetscape.js';
+
 const TOOLS = [
   { id: 'inspect', label: '浏览', icon: 'pointer' },
-  { id: 'road', label: '道路', icon: 'road' },
+  ...Object.entries(CORRIDORS).map(([id, item]) => ({ id, ...item })),
+  { id: 'signal', label: '路口信号灯', icon: 'signal', facility: true, description: '在丁字或十字路口启用或撤去信号灯' },
   { id: 'residential', label: '住宅区', icon: 'home', color: '#4e7e4f', size: 2 },
   { id: 'commercial', label: '商业区', icon: 'shop', color: '#3f7488', size: 2 },
   { id: 'industrial', label: '工业区', icon: 'factory', color: '#9a6438', size: 3 },
@@ -19,14 +26,41 @@ const TOOLS = [
   { id: 'demolish', label: '拆除', icon: 'remove', color: '#9c5343' },
 ];
 const FACILITIES = [
-  { id: 'school', label: '小学', icon: 'school', size: 3, facility: true, description: '为学龄儿童提供学位' },
+  ...Object.entries(PLANTS).map(([id, item]) => ({ ...item, id, label: item.name, facility: true })),
+  ...Object.entries(STREET_ITEMS).map(([id, item]) => ({ id, ...item, facility: true })),
+  { id: 'school', label: '小学', icon: 'school', size: 3, depth: 2, facility: true, description: '为学龄儿童提供学位' },
   { id: 'park', label: '街区公园', icon: 'park', size: 2, facility: true, description: '服务可步行到访的家庭' },
-  { id: 'funeral', label: '殡仪服务站', icon: 'service', size: 3, facility: true, description: '派车处理接运事项' },
+  { id: 'funeral', label: '殡仪服务站', icon: 'service', size: 3, depth: 2, facility: true, description: '派车处理接运事项' },
   { id: 'treatment', label: '污水处理站', icon: 'tank', size: 2, facility: true, description: '处理所接管网的污水' },
   { id: 'restriction', label: '货车限穿', icon: 'truck', description: '设置街道的货车通行规则' },
 ];
 const TOOL_BY_ID = new Map([...TOOLS, ...FACILITIES, { id: 'rescue', label: '市政救助' }].map(tool => [tool.id, tool]));
-const SPAN_TOOLS = ['road', 'pipe', 'restriction'];
+// 图集按行排列，同一住宅和树木工具的其他造型也保留在图集中。
+const MODEL_TILES = [
+  'residential', 'veranda', 'terrace', 'commercial', 'school', 'park', 'funeral',
+  'industrial', 'machine', 'food', 'refinery', 'thermal', 'hydro', 'wind',
+  'pump', 'treatment', 'billboard', 'landmark', 'tree', 'pine', 'blossom',
+];
+const SPAN_TOOLS = [...Object.keys(CORRIDORS), 'pipe', 'restriction'];
+const BELOW_TOOLS = ['pipe', 'metro'];
+const GROUPS = {
+  roads: ['道路', 'road', ['road', 'avenue', 'bridge', 'viaduct', 'signal', 'restriction']],
+  zoning: ['分区', 'home', ['residential', 'commercial', 'industrial']],
+  water: ['水务', 'pump', ['canal', 'pump', 'pipe', 'treatment']],
+  transport: ['公共交通', 'rail', ['transit', 'rail', 'rail-line', 'metro', 'metro-line']],
+  industry: ['工业电力', 'factory', ['industry-overview', ...Object.keys(PLANTS)]],
+  services: ['公共服务', 'school', ['education', 'school', 'park', 'funeral', 'notices']],
+  streets: ['街景', 'board', [...Object.keys(STREET_ITEMS), 'places']],
+};
+const MENU_ACTIONS = {
+  'industry-overview': ['工业与电力', 'wind', '供需、库存与在途货车'],
+  education: ['教育总览', 'school', '学位、入学和候补'],
+  notices: ['市政公告', 'book', '经营进度与市政记录'],
+  places: ['查找地点', 'pin', '按贴牌或地址定位'],
+  transit: ['公交线路', 'bus', '在地面道路选择站点'],
+  'rail-line': ['铁路客运线路', 'rail', '在临街铁路格选择站台和入口'],
+  'metro-line': ['地铁运营线路', 'rail', '在临街隧道格选择站台和入口'],
+};
 const DIRECTIONS = [['north', '北'], ['east', '东'], ['south', '南'], ['west', '西']];
 const DIRECTION_LABEL = new Map(DIRECTIONS);
 const OPPOSITE = { north: 'south', east: 'west', south: 'north', west: 'east' };
@@ -37,7 +71,6 @@ const MAX_ACCUMULATED_MS = 12 * STEP_MS;
 const DEFAULT_CITY_ID = 'coastal-town';
 const requestedCity = new URL(location.href).searchParams.get('city');
 let cityId = /^city-[a-f0-9-]{8,50}$/.test(requestedCity ?? '') ? requestedCity : DEFAULT_CITY_ID;
-const DEFAULT_PUMP = { x: 42, y: 23 };
 const numberFormat = new Intl.NumberFormat('zh-CN');
 const elements = Object.fromEntries([...document.querySelectorAll('[id]')].map(element => [element.id, element]));
 const viewport = elements.viewport;
@@ -45,6 +78,12 @@ const viewport = elements.viewport;
 let city;
 let scene;
 let transitUi;
+let townUi;
+let resumeAfterLettering = null;
+let pipeReturnLayer;
+let treeSpecies = 'broadleaf';
+let facilityCategory = 'services';
+let hoverPreview;
 let store;
 let speed = 0;
 let tool = 'inspect';
@@ -74,10 +113,7 @@ let lastSummary;
 let guideTarget;
 let hoverCell;
 let readArmed = false;
-const touchInput = matchMedia('(any-pointer: coarse)');
-function mapGestureHint() {
-  return touchInput.matches ? '拖动平移 · 双指缩放' : '拖动平移 · 滚轮缩放';
-}
+const MAP_MOUSE_HINT = '左键拖动平移 · 右键旋转 · 滚轮缩放';
 
 function svg(name) {
   return `<svg aria-hidden="true"><use href="#icon-${name}"/></svg>`;
@@ -102,7 +138,25 @@ function notice(message) {
   if (message) noticeTimer = setTimeout(() => { elements.notice.hidden = true; }, 4600);
 }
 
+function syncLetteringClock() {
+  const active = Boolean(townUi?.editing || tool === 'billboard' || tool === 'landmark');
+  if (active === (resumeAfterLettering !== null)) return;
+  if (active) {
+    resumeAfterLettering = speed;
+    setSpeed(0);
+  } else {
+    const next = resumeAfterLettering;
+    resumeAfterLettering = null;
+    if (!busy && !document.hidden) setSpeed(next);
+  }
+  for (const button of document.querySelectorAll('[data-speed]')) button.disabled = active;
+}
+
 function setSpeed(next) {
+  if (resumeAfterLettering !== null && next > 0) {
+    resumeAfterLettering = next;
+    return;
+  }
   const changed = speed !== next;
   speed = next;
   if (changed && next > 0) accumulated = 0;
@@ -114,6 +168,7 @@ function setSpeed(next) {
 }
 
 function setLayer(next, maintainTool = false, showSewage = false) {
+  if (!maintainTool) pipeReturnLayer = null;
   underground = next;
   sewage = showSewage;
   for (const button of elements.layers.querySelectorAll('button')) {
@@ -121,7 +176,7 @@ function setLayer(next, maintainTool = false, showSewage = false) {
   }
   elements['pipe-legend'].hidden = !underground || sewage;
   elements['sewage-legend'].hidden = !sewage;
-  if (!maintainTool && (tool === 'pipe' && !underground || !['inspect', 'demolish', 'pipe', 'rescue'].includes(tool) && underground)) {
+  if (!maintainTool && (BELOW_TOOLS.includes(tool) && !underground || !['inspect', 'demolish', ...BELOW_TOOLS, 'rescue'].includes(tool) && underground)) {
     setTool('inspect');
   } else if (command) {
     command.underground = underground;
@@ -132,10 +187,20 @@ function setLayer(next, maintainTool = false, showSewage = false) {
 }
 
 function setTool(next) {
+  const previous = tool;
+  const restore = BELOW_TOOLS.includes(previous) && !BELOW_TOOLS.includes(next) ? pipeReturnLayer : null;
+  if (BELOW_TOOLS.includes(next) && !BELOW_TOOLS.includes(previous)) pipeReturnLayer = { underground, sewage };
+  if (!BELOW_TOOLS.includes(next)) pipeReturnLayer = null;
   tool = next;
+  syncLetteringClock();
+  toggleBuildMenu(false);
+  const current = TOOL_BY_ID.get(tool);
+  elements['build-button'].innerHTML = svg(current.icon ?? 'road') + `<span>${tool === 'inspect' ? '建造' : current.label}</span>`;
+  elements['finish-tool'].hidden = tool === 'inspect';
+  if (tool !== 'inspect' && city.guideHidden === false) toggleGuide(true);
   transitUi?.close();
   cancelBuild();
-  for (const button of elements.tools.querySelectorAll('button')) {
+  for (const button of elements.tools.querySelectorAll('[data-tool]')) {
     button.setAttribute('aria-pressed', String(button.dataset.tool === tool));
   }
   viewport.classList.toggle('building', tool !== 'inspect');
@@ -144,7 +209,8 @@ function setTool(next) {
     selected = null;
     updateDetails();
   }
-  if (tool === 'pipe') setLayer(true, true);
+  if (BELOW_TOOLS.includes(tool)) setLayer(true, true);
+  else if (restore && ['inspect', 'demolish', 'rescue'].includes(tool)) setLayer(restore.underground, true, restore.sewage);
   else if (!['inspect', 'demolish', 'rescue'].includes(tool)) setLayer(false, true);
   else scene.setView({ below: underground, grid: tool !== 'inspect', sewage });
   updatePreview();
@@ -153,18 +219,24 @@ function setTool(next) {
 function updatePreview() {
   if (!city || !scene) return;
   elements.preview.hidden = tool === 'inspect';
+  elements.preview.classList.toggle('awaiting-cell', !command);
   preview = command ? previewBuild(city, command) : null;
-  const ghost = !command && hoverCell && tool !== 'inspect' && tool !== 'demolish'
+  hoverPreview = !command && hoverCell && tool !== 'inspect' && tool !== 'demolish'
     ? previewBuild(city, createCommand(hoverCell))
     : null;
-  scene.setHighlights(preview ?? ghost, selectedPlace, preview ? !preview.ok : Boolean(ghost && !ghost.ok));
+  scene.setHighlights(preview ?? hoverPreview, selectedPlace, preview ? !preview.ok : Boolean(hoverPreview && !hoverPreview.ok));
+  const lettering = command && ['billboard', 'landmark'].includes(tool);
+  elements['street-lettering'].hidden = !lettering;
+  if (lettering && document.activeElement !== elements['street-text']) elements['street-text'].value = command.plaque.text;
   if (tool === 'inspect') return;
 
   const current = TOOL_BY_ID.get(tool);
   const endpoint = command?.fixed === true;
+  const span = SPAN_TOOLS.includes(tool);
+  const measuring = span && command && (endpoint || command.end.x !== command.start.x || command.end.y !== command.start.y);
   const ready = Boolean(preview?.ok);
   const text = [];
-  elements.preview.classList.toggle('invalid', Boolean(preview && !preview.ok && (endpoint || tool === 'pump')));
+  elements.preview.classList.toggle('invalid', Boolean(preview && !preview.ok && (endpoint || measuring || tool === 'pump')));
   elements['preview-title'].textContent = current.label;
   elements['preview-cost'].textContent = preview ? preview.cost < 0 ? `回收 ${formatMoney(-preview.cost)}` : formatMoney(preview.cost) : '';
   elements['cancel-build'].disabled = !command;
@@ -175,6 +247,9 @@ function updatePreview() {
 
   if (!command) {
     text.push({
+      tree: '点一格空地，选择树种后确认栽种。',
+      billboard: '点一格空地，输入标语并选择牌面朝向。',
+      landmark: '点一格空地放置城市灯塔，可在塔前的牌面写下城名。',
       road: '点选起点，再点选终点。拖动地图可寻找落点。',
       restriction: '点选道路两端。设置后穿行货车优先绕行，本街装卸仍可通行。',
       pipe: '点选起点和终点，水管可以铺在道路和建筑下方。',
@@ -188,22 +263,26 @@ function updatePreview() {
       park: '点选占地西北角，入口须临街。',
       funeral: '点选占地西北角，服务站为三格长、两格深，车道出口须临街。',
       treatment: '点选占地西北角。处理站要接通道路和需要处理的管网。',
-    }[tool]);
+    }[tool] ?? current.description);
   } else if (preview) {
-    if (SPAN_TOOLS.includes(tool) && !endpoint) text.push(tool === 'restriction' ? '已选起点，再点同一格或终点。' : '已选起点，点选终点后确认整段建设。');
-    if (!preview.ok && (endpoint || !SPAN_TOOLS.includes(tool))) text.push(preview.reason);
-    if (tool === 'restriction' && endpoint && preview.ok) {
+    if (span && !endpoint) text.push('已选起点，点选终点锁定这段线路。');
+    if (!preview.ok && (measuring || !span)) text.push(preview.reason);
+    if (tool === 'restriction' && measuring && preview.ok) {
       text.push(`将${command.enabled ? '限制' : '恢复'} ${preview.changedCells.length} 格道路的货车穿行`);
       if (preview.advisory) text.push(preview.advisory);
       if (preview.impacts.trucks.length) text.push(`涉及在途货车 ${preview.impacts.trucks.length} 辆`);
     }
-    if (['road', 'pipe'].includes(tool) && endpoint) {
+    if (measuring && tool !== 'restriction') {
       const length = preview.cells.length;
       const extra = preview.newCells?.length ?? 0;
-      text.push(`${length} 格 · 新建 ${extra} 格${tool === 'road' ? ` · 最大纵坡 ${preview.maxSlope ?? 0}%` : ''}`);
+      text.push(`中心线 ${Math.max(0, length - 1) * CELL_METERS} 米 · 施工 ${extra} 格${(['road', 'avenue'].includes(tool) || isBridge(tool)) && preview.ok ? ` · 最大纵坡 ${preview.maxSlope ?? 0}%` : ''}`);
       if (preview.gaps?.length) text.push(`附近道路缺口 ${preview.gaps.length} 格`);
       if (preview.connected === false) text.push('这段道路尚未接通城外公路。');
     }
+    if (tool === 'signal' && preview.ok) text.push(preview.enabled ? '启用信号灯，东西与南北交替放行。' : '撤去信号控制，恢复入口轮流放行。');
+    if (tool === 'demolish' && preview.collection === 'bridge') text.push('将整座高架连同引坡拆除，桥下原有道路保留。');
+    if (tool === 'canal' && measuring && preview.ok) text.push(preview.watered ? '这段水渠会接通淡水湖。' : '暂为干渠，接通湖岸后引水。');
+    if (preview.scenery && preview.ok) text.push(tool === 'tree' ? '确认后种下这棵树。' : '牌面限十二个字符，建成后仍可编辑。');
     if (preview.lots) {
       text.push(`可建 ${preview.buildableLots} 栋 · 已通路 ${preview.roadLots} 栋 · 开工补助每栋 ${formatMoney(preview.subsidy)}`);
       if (preview.conflicts.length > 0 && preview.ok) text.push(`已剔除 ${preview.conflicts.length} 格 · ${preview.conflicts[0].reason}`);
@@ -219,8 +298,14 @@ function updatePreview() {
     if (tool === 'pump') {
       text.push(`进水面朝${DIRECTION_LABEL.get(OPPOSITE[command.direction])} · 维护门朝${DIRECTION_LABEL.get(command.direction)}`);
     }
+    if (preview.removedCargo) text.push(`拆除将清理库存和关联运单中的 ${preview.removedCargo} 单位货物。`);
     if (preview.impacts?.lostRoad?.length) text.push(`${preview.impacts.lostRoad.length} 栋建筑将失去道路入口。`);
     if (preview.impacts?.lostWater?.length) text.push(`${preview.impacts.lostWater.length} 栋建筑将断供。`);
+    if (preview.impacts?.dryPumps?.length) text.push(`${preview.impacts.dryPumps.length} 座泵站的进水口将失去淡水来源。`);
+    if (preview.impacts?.interruptedLines?.length) {
+      const names = preview.impacts.interruptedLines.map(line => `${TRANSIT_NAMES[line.mode ?? 'bus']} ${line.id} 号线`);
+      text.push(`拆除后将中断：${names.join('、')}。`);
+    }
     if (preview.impacts?.residents) text.push(`确认后 ${preview.impacts.residents} 位居民将迁出。`);
     if (tool === 'rescue' && preview.ok) text.push(`一次性救助承担 ${formatMoney(preview.nominalCost)}，恢复 ${preview.newCells.length} 格。`);
     if (preview.maintenanceDelta) {
@@ -235,16 +320,24 @@ function updatePreview() {
 
 function updateOptions(current) {
   const choices = [];
-  if (command && current.size) {
+  if (command && tool === 'demolish') {
+    const options = demolitionLayers(city, command.start, underground);
+    if (options.length > 1) for (const [id, name] of options) choices.push(['targetLayer', id, name]);
+  } else if (command && tool === 'tree') {
+    for (const [value, name] of Object.entries(TREE_NAMES)) choices.push(['species', value, name]);
+  } else if (command && ['billboard', 'landmark'].includes(tool)) {
+    for (const [direction, label] of DIRECTIONS) choices.push(['direction', direction, `面朝${label}`]);
+    for (const [value, [label]] of Object.entries(SIGN_COLORS)) choices.push(['color', value, label]);
+  } else if (command && current.size) {
     for (const [direction, label] of DIRECTIONS) choices.push(['direction', direction, `门朝${label}`]);
     const offset = command.entranceOffset ?? 0;
     choices.push(['entranceOffset', (offset + 1) % current.size, `门位 ${offset + 1}/${current.size}`]);
   } else if (command && SPAN_TOOLS.includes(tool)) {
-    choices.push(['axis', 'x', '先横后纵'], ['axis', 'y', '先纵后横']);
+    if (!isBridge(tool)) choices.push(['axis', 'x', '先横后纵'], ['axis', 'y', '先纵后横']);
     if (tool === 'restriction') choices.push(['enabled', true, '限制穿行'], ['enabled', false, '恢复穿行']);
   }
   const html = choices.map(([key, value, text]) => {
-    const pressed = command[key] === value;
+    const pressed = (key === 'color' ? command.plaque.color : command[key]) === value;
     return `<button type="button" data-option="${key}" data-value="${value}" aria-pressed="${pressed}">${text}</button>`;
   }).join('');
   if (html === activePreviewText) return;
@@ -255,8 +348,11 @@ function updateOptions(current) {
 function createCommand(start) {
   return {
     tool, start, end: start, axis: 'x', underground,
+    targetLayer: tool === 'demolish' ? demolitionLayers(city, start, underground)[0]?.[0] : undefined,
     direction: tool === 'pump' || start.y < getOutsideEntry(city).y ? 'south' : 'north',
     enabled: tool === 'restriction' ? true : undefined,
+    species: tool === 'tree' ? treeSpecies : undefined,
+    plaque: ['billboard', 'landmark'].includes(tool) ? { text: tool === 'landmark' ? '沿海小镇' : '欢迎来到小镇', color: 'green' } : undefined,
     fixed: false,
   };
 }
@@ -270,7 +366,7 @@ function chooseCell(cell) {
   const direct = TOOL_BY_ID.get(tool).facility || tool === 'rescue';
   if (!command || command.fixed || direct) {
     command = createCommand(cell);
-    const removesLine = tool === 'demolish' && Boolean((underground ? city.pipes : city.roads)[cellKey(cell.x, cell.y)]);
+    const removesLine = tool === 'demolish' && demolitionLayers(city, cell, underground).length > 0;
     command.fixed = direct || (tool === 'demolish' && !removesLine);
   } else {
     command.end = cell;
@@ -300,7 +396,10 @@ function commitBuild() {
   scene.stepVehicles();
   markDirty(true);
   notice(tool === 'demolish' ? '拆除完成' : tool === 'restriction' ? '货车规则已更新' : `已确认${TOOL_BY_ID.get(tool).label}`);
-  if (tool === 'rescue') setTool('inspect');
+  if (result.scenery && result.scenery.type !== 'tree') {
+    setTool('inspect');
+    selectCell({ x: result.scenery.x, y: result.scenery.y });
+  } else if (tool === 'rescue') setTool('inspect');
   else cancelBuild();
   refreshUi(performance.now(), true);
 }
@@ -312,6 +411,7 @@ function selectCell(cell) {
 }
 
 function currentTruck() {
+  if (typeof trackedTruck === 'string') return city.industry?.shipments.find(t => `cargo-${t.id}` === trackedTruck);
   return city.simulation.trucks?.find(truck => truck.id === trackedTruck);
 }
 
@@ -321,17 +421,24 @@ function updateDetails() {
   const cell = truck?.position ?? selected;
   elements.details.hidden = !cell;
   if (!cell) {
+    townUi?.choose(null, underground);
     selectedPlace = null;
-    scene.setHighlights(preview, selectedPlace, Boolean(preview && !preview.ok));
+    scene.setHighlights(preview ?? hoverPreview, selectedPlace, Boolean((preview ?? hoverPreview)?.ok === false));
     return;
   }
   const { x, y } = cell;
   elements['details-location'].textContent = `${sewage ? '排污' : underground ? '地下' : '地图'}地块 · ${x}，${y}`;
   const data = inspectCell(city, x, y);
   const lot = data.building ?? data.zone;
-  let title = data.title;
+  elements['detail-sale'].hidden = Boolean(truck || !data.building || data.building.id !== city.simulation.firstSale?.storeId);
+  townUi?.choose(truck ? null : data.building ?? data.scenery, underground);
+  let title = data.building?.plaque?.text || data.title;
   let lines = [...data.lines, ...simulationDetails(city, x, y)];
-  if (underground && data.pipe && !lot) {
+  if (underground && data.metro) {
+    title = '地铁隧道';
+    lines = [entranceOptions(city, cell).length ? '可以设地铁站，在线路面板选择站台和临街入口。' : '轨道区间，附近缺少地面街道。', ...lines];
+  }
+  if (underground && data.pipe && !lot && !data.metro) {
     title = '地下管道';
     lines = lines.filter(line => !line.includes('城外公路'));
   }
@@ -344,8 +451,15 @@ function updateDetails() {
       if (district.warning) lines.unshift('本片区污水积压告警');
     }
   }
+  if (data.building?.plaque?.text) lines.unshift(data.title);
   if (lot?.entrance) lines.push(`入口 (${lot.entrance.x}, ${lot.entrance.y}) · 朝${DIRECTION_LABEL.get(lot.direction)}`);
-  if (truck) {
+  if (truck?.good) {
+    const origin = city.buildings.find(b => b.id === truck.from);
+    const dest = city.buildings.find(b => b.id === truck.to);
+    title = `工业货车 ${truck.id}`;
+    lines = [`${GOODS[truck.good]} ×${truck.quantity}`, `发货：${origin?.plaque?.text || origin?.address || '城外货站'}`,
+      `目的地：${dest?.plaque?.text || dest?.address || '城外货站'}`, truck.trip.waiting ? '道路中断，货物随车等待' : '运输中'];
+  } else if (truck) {
     const order = city.simulation.orders.find(order => order.id === truck.shipment?.orderId);
     const factory = city.buildings.find(item => item.id === truck.factoryId);
     const shop = city.buildings.find(item => item.id === order?.storeId);
@@ -353,8 +467,8 @@ function updateDetails() {
     lines = [
       truck.trip?.waiting ? '前方道路受阻，等待改道' : ({ delivery: '前往商店', return: '返回工厂', unload: '返回工厂卸货' }[truck.trip?.kind] ?? (truck.shipment ? '载货待命' : '等待装货')),
       `载货 ${truck.shipment?.quantity ?? 0} 件`,
-      factory ? `发货 ${factory.address}` : '',
-      shop ? `目的地 ${shop.address}` : '',
+      factory ? `发货 ${factory.plaque?.text ? factory.plaque.text + ' · ' : ''}${factory.address}` : '',
+      shop ? `目的地 ${shop.plaque?.text ? shop.plaque.text + ' · ' : ''}${shop.address}` : '',
     ].filter(Boolean);
   }
   elements['details-title'].textContent = title;
@@ -397,21 +511,36 @@ function updateDetails() {
       for (let column = 0; column < lot.width; column++) cells.push({ x: lot.x + column, y: lot.y + row });
     }
   }
-  selectedPlace = { x, y, cells, vehicleId: truck?.id, label: truck ? title : lot?.address ?? title };
-  scene.setHighlights(preview, selectedPlace, Boolean(preview && !preview.ok));
+  selectedPlace = { x, y, cells, vehicleId: truck ? trackedTruck : null, label: truck ? title : (lot?.plaque?.text || lot?.address || title) };
+  scene.setHighlights(preview ?? hoverPreview, selectedPlace, Boolean((preview ?? hoverPreview)?.ok === false));
 }
 
 function updateGuide(summary) {
   if (!city || busy && !scene) return;
-  const hidden = city.guideHidden === true;
+  const hidden = city.guideHidden !== false;
   elements.guide.hidden = hidden;
   elements['show-guide'].hidden = !hidden;
+  elements['show-guide'].setAttribute('aria-expanded', String(!hidden));
 
   const roads = getRoadConnections(city);
   const street = Object.values(city.roads).find(road => !road.external && roads.has(cellKey(road.x, road.y)));
-  const home = city.zones.find(zone => zone.complete && zone.type === 'residential' && roads.has(cellKey(zone.roadCell.x, zone.roadCell.y)));
+  const homes = summary.households ? [] : city.zones.filter(zone => zone.complete && zone.type === 'residential' && roads.has(cellKey(zone.roadCell.x, zone.roadCell.y)));
+  const wateredHome = homes.find(zone => getWaterConnection(city, zone.entrance)?.capacity);
+  const home = wateredHome ?? homes[0];
   const pump = city.buildings.find(building => building.type === 'pump');
-  const wateredHome = home && getWaterConnection(city, home.entrance)?.capacity;
+  let blockedZone;
+  let needsRoad;
+  if (summary.households && !summary.delivered) {
+    for (const type of ['industrial', 'commercial']) {
+      const zones = city.zones.filter(zone => zone.complete && zone.type === type);
+      if (!zones.length) break;
+      const connected = zones.filter(zone => roads.has(cellKey(zone.roadCell.x, zone.roadCell.y)));
+      if (connected.some(zone => getWaterConnection(city, zone.entrance)?.capacity)) continue;
+      blockedZone = connected[0] ?? zones[0];
+      needsRoad = !connected.length;
+      break;
+    }
+  }
   let title, message, action, focus, actionTool;
   if (!street) {
     title = '接通城外公路';
@@ -421,38 +550,41 @@ function updateGuide(summary) {
     actionTool = 'road';
   } else if (!home && !summary.households) {
     title = '留出临街住宅';
-    message = '在新街北侧选一块两格见方的用地，让房门朝南接到街上。';
-    action = '定位到第一片住宅用地';
-    focus = { x: Math.min(street.x + 2, 53), y: street.y - 2 };
+    message = '沿已接通的街道留出两格见方的住宅用地，让房门朝向道路。';
+    action = '预览临街住宅用地';
     actionTool = 'residential';
   } else if (!pump && !summary.households) {
     title = '在湖岸建泵站';
-    message = '选湖南岸贴着水的地块，进水口朝北，维护门朝南接到街上。';
-    action = '定位到湖南岸';
-    focus = DEFAULT_PUMP;
+    message = '将道路接到淡水湖附近，留出两格见方的泵站用地。维护门临街，另一侧取水。';
+    action = '查找临湖泵站用地';
     actionTool = 'pump';
   } else if (!wateredHome && !summary.households) {
     title = '沿街接入水管';
-    message = '从泵站维护门前沿街铺管，淡水能覆盖到两格以内的住宅入口。';
+    message = `从泵站维护门前沿街铺管，接近住宅入口（${home.entrance.x}，${home.entrance.y}）两格以内。`;
     action = '定位到泵站接管点';
-    focus = pump?.roadCell ?? DEFAULT_PUMP;
+    focus = pump.roadCell;
     actionTool = 'pipe';
   } else if (!summary.households) {
     title = '等待第一户入住';
     message = speed ? '首批家庭正在办理入住。选中住宅地块可查看施工和入住进度。' : '道路、住宅用地和供水已齐。开启时间，等待住宅完工和首户搬入。';
     action = speed ? '查看住宅' : '开启 1× 时间';
     focus = home?.entrance;
-  } else if (!city.zones.some(zone => zone.type === 'industrial' && zone.complete) && !summary.delivered) {
+  } else if (blockedZone) {
+    const label = TOOL_BY_ID.get(blockedZone.type).label;
+    title = `给${label}${needsRoad ? '接通道路' : '接入供水'}`;
+    message = needsRoad ? '从门前把道路接回已通往城外的街道。' : '从泵站管网向这片用地延伸水管，覆盖入口后才能供水。';
+    action = '定位到入口';
+    focus = needsRoad ? blockedZone.roadCell : blockedZone.entrance;
+    actionTool = needsRoad ? 'road' : 'pipe';
+  } else if (!summary.delivered && !city.zones.some(zone => zone.type === 'industrial' && zone.complete)) {
     title = '为居民安排岗位';
     message = '在有供水的街道旁划出三格见方的工业区，让居民开始上班。';
-    action = '定位到工业用地';
-    focus = { x: 38, y: 26 };
+    action = '预览临街工业用地';
     actionTool = 'industrial';
-  } else if (!city.zones.some(zone => zone.type === 'commercial' && zone.complete) && !summary.delivered) {
+  } else if (!summary.delivered && !city.zones.some(zone => zone.type === 'commercial' && zone.complete)) {
     title = '开出第一家商店';
     message = '在有供水的街道旁划出两格见方的商业区，商店会向工厂订货。';
-    action = '定位到商业用地';
-    focus = { x: 34, y: 26 };
+    action = '预览临街商业用地';
     actionTool = 'commercial';
   } else {
     title = summary.sold ? '继续经营小镇' : summary.delivered ? '等居民买下第一件商品' : '跟着第一批货到店';
@@ -462,9 +594,17 @@ function updateGuide(summary) {
   }
   guideTarget = { focus, tool: actionTool, run: !speed && title === '等待第一户入住' };
   elements['guide-heading'].textContent = title;
+  elements['show-guide'].querySelector('span').textContent = title;
   elements['guide-description'].textContent = message;
-  elements['guide-focus'].hidden = !(focus || guideTarget.run);
+  elements['guide-focus'].hidden = !(focus || actionTool || guideTarget.run);
   elements['guide-focus'].querySelector('span').textContent = action;
+}
+
+function toggleGuide(hidden) {
+  city.guideHidden = hidden;
+  if (pendingDawn) pendingDawn.city.guideHidden = hidden;
+  markDirty(true);
+  updateGuide(lastSummary ?? citySummary(city));
 }
 
 function refreshUi(now, force = false) {
@@ -474,8 +614,6 @@ function refreshUi(now, force = false) {
   elements.day.textContent = `第 ${day} 天`;
   elements.clock.textContent = time;
   elements.clock.dataset.step = String(city.step);
-  const cameraTier = { overview: '全城视角', district: '街区视角', near: '门牌视角' }[scene.tier];
-  elements['map-scale'].textContent = `${sewage ? '排污 · ' : underground ? '地下 · ' : ''}${cameraTier}`;
   if (!force && now - lastUi < 275) return;
   lastUi = now;
   lastSummary = citySummary(city);
@@ -488,6 +626,7 @@ function refreshUi(now, force = false) {
   if (sewage) scene.setSewage(utility);
   updateFacilities();
   transitUi?.render();
+  townUi?.refresh();
   updateDetails();
   if (elements['notice-dialog'].open) updateNotices();
   if (elements['ledger-dialog'].open) updateLedger();
@@ -500,6 +639,7 @@ function queuedPreviewState() {
 
 function updateLedger() {
   const summary = lastSummary ?? citySummary(city);
+  elements['ledger-sale'].hidden = city.simulation.firstSaleStep == null;
   elements['ledger-summary'].textContent = `余额 ${formatMoney(city.money)} · ${summary.households} 户入住 · ${summary.sold} 件本地商品已售出`;
   const utility = getUtilityOverview(city);
   const rows = [
@@ -585,6 +725,9 @@ async function adoptCity(next, bindStore) {
     });
     bindStore?.();
     pendingDawn = null;
+    if (resumeAfterLettering !== null) resumeAfterLettering = 0;
+    townUi?.cancelEdit();
+    pipeReturnLayer = null;
     city = next;
     trackedTruck = null;
     selected = selectedPlace = null;
@@ -757,14 +900,17 @@ function runFrame(now) {
   }
   scene.draw(Math.min(1, accumulated / STEP_MS), speed > 0);
   const tier = { overview: '全城视角', district: '街区视角', near: '门牌视角' }[scene.tier];
-  const description = `${sewage ? '排污 · ' : underground ? '地下 · ' : ''}${tier}`;
+  const ppm = scene.pixelsPerMeter;
+  const unit = 10 ** Math.floor(Math.log10(96 / ppm));
+  const meters = [5, 2, 1].find(n => n * unit * ppm <= 96) * unit;
+  const description = `${tier} · ${meters >= 1000 ? meters / 1000 + ' 公里' : meters + ' 米'}`;
+  const barWidth = Math.round(meters * ppm) + 'px';
+  if (elements['scale-bar'].style.width !== barWidth) elements['scale-bar'].style.width = barWidth;
   if (elements['map-scale'].textContent !== description) elements['map-scale'].textContent = description;
   requestAnimationFrame(runFrame);
 }
 
-function attachMapGestures() {
-  const pointers = new Map();
-  let multi = false;
+function attachMapControls() {
   let drag = null;
 
   function selectAt(event) {
@@ -782,60 +928,37 @@ function attachMapGestures() {
     chooseCell(cell);
   }
 
-  function metrics() {
-    const [a, b] = pointers.values();
-    return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, distance: Math.hypot(a.x - b.x, a.y - b.y) };
-  }
-
   viewport.addEventListener('pointerdown', event => {
-    if (event.button !== 0 && event.button !== 2) return;
+    if (event.pointerType !== 'mouse' || drag || (event.button !== 0 && event.button !== 2)) return;
     event.preventDefault();
-    if (event.pointerType === 'mouse') viewport.focus({ preventScroll: true });
+    viewport.focus({ preventScroll: true });
     viewport.setPointerCapture(event.pointerId);
-    pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
-    if (pointers.size > 1) {
-      multi = true;
-      drag = null;
-      cancelBuild();
-      return;
-    }
+    const item = TOOL_BY_ID.get(tool);
     drag = {
-      x: event.clientX, y: event.clientY, time: performance.now(), moved: false,
-      rotate: event.button === 2,
-      stamp: event.pointerType === 'mouse' && !event.shiftKey && Boolean(TOOL_BY_ID.get(tool).size) && !TOOL_BY_ID.get(tool).facility,
-      start: scene.cellAt(event.clientX, event.clientY),
+      id: event.pointerId, x: event.clientX, y: event.clientY, lastX: event.clientX, lastY: event.clientY,
+      rotate: event.button === 2, stamp: event.button === 0 && !event.shiftKey && item.size && !item.facility,
+      moved: false, previous: command && { ...command }, start: scene.cellAt(event.clientX, event.clientY),
     };
   });
 
   viewport.addEventListener('pointermove', event => {
-    const pointer = pointers.get(event.pointerId);
-    if (!pointer) {
-      if (event.pointerType === 'mouse') {
-        const cell = scene.cellAt(event.clientX, event.clientY);
-        if (cell?.x !== hoverCell?.x || cell?.y !== hoverCell?.y) {
-          hoverCell = cell;
-          const coords = cell ? `地块 ${cell.x}，${cell.y}` : mapGestureHint();
-          elements['map-position'].textContent = coords;
-          if (!command && tool !== 'inspect') updatePreview();
-        }
-      }
+    if (event.pointerType !== 'mouse') return;
+    if (!drag) {
+      const cell = scene.cellAt(event.clientX, event.clientY);
+      if (cell?.x === hoverCell?.x && cell?.y === hoverCell?.y) return;
+      hoverCell = cell;
+      elements['map-position'].textContent = cell ? `地块 ${cell.x}，${cell.y}` : MAP_MOUSE_HINT;
+      if (command && !command.fixed && SPAN_TOOLS.includes(tool) && cell) {
+        command.end = cell;
+        updatePreview();
+      } else if (!command && tool !== 'inspect') updatePreview();
       return;
     }
-    const before = multi && pointers.size === 2 ? metrics() : null;
-    const dx = event.clientX - pointer.x;
-    const dy = event.clientY - pointer.y;
-    pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
-    if (multi) {
-      if (before) {
-        const after = metrics();
-        scene.pan(after.x - before.x, after.y - before.y);
-        if (after.distance > 0 && before.distance > 0) scene.zoom(before.distance / after.distance, after.x, after.y);
-      }
-      return;
-    }
-    if (!drag) return;
     if (!drag.moved && Math.hypot(event.clientX - drag.x, event.clientY - drag.y) < 8) return;
     drag.moved = true;
+    const dx = event.clientX - drag.lastX, dy = event.clientY - drag.lastY;
+    drag.lastX = event.clientX;
+    drag.lastY = event.clientY;
     viewport.classList.add('grabbing');
     if (drag.rotate) scene.rotate(dx);
     else if (drag.stamp && drag.start) {
@@ -849,23 +972,21 @@ function attachMapGestures() {
   });
 
   function release(event) {
-    if (!pointers.has(event.pointerId)) return;
-    pointers.delete(event.pointerId);
+    if (!drag || drag.id !== event.pointerId) return;
+    const finished = drag;
+    drag = null;
+    viewport.classList.remove('grabbing');
     if (event.type !== 'pointerup') {
-      multi = true;
-      cancelBuild();
-    }
-    if (!multi && drag && !drag.rotate) {
-      if (!drag.moved && performance.now() - drag.time < 250) selectAt(event);
-      else if (drag.moved && drag.stamp && command) {
+      if (finished.stamp && finished.moved) {
+        command = finished.previous;
+        updatePreview();
+      }
+    } else if (!finished.rotate) {
+      if (!finished.moved) selectAt(event);
+      else if (finished.stamp && command) {
         command.fixed = true;
         updatePreview();
       }
-    }
-    if (!pointers.size) {
-      multi = false;
-      drag = null;
-      viewport.classList.remove('grabbing');
     }
   }
 
@@ -873,10 +994,10 @@ function attachMapGestures() {
   viewport.addEventListener('pointercancel', release);
   viewport.addEventListener('lostpointercapture', release);
   viewport.addEventListener('contextmenu', event => event.preventDefault());
-  viewport.addEventListener('pointerleave', () => {
-    if (pointers.size) return;
+  viewport.addEventListener('pointerleave', event => {
+    if (event.pointerType !== 'mouse' || drag) return;
     hoverCell = null;
-    elements['map-position'].textContent = mapGestureHint();
+    elements['map-position'].textContent = MAP_MOUSE_HINT;
     if (!command && tool !== 'inspect') updatePreview();
   });
   viewport.addEventListener('wheel', event => {
@@ -899,20 +1020,37 @@ function attachMapGestures() {
 }
 
 function toggleFacilities(open) {
+  if (open) toggleBuildMenu(false);
   elements['facility-options'].hidden = !open;
   elements['facility-button'].setAttribute('aria-expanded', String(open));
   if (open) updateFacilities();
+}
+
+function toggleBuildMenu(open) {
+  elements.tools.hidden = !open;
+  elements['build-button'].setAttribute('aria-expanded', String(open));
+  if (open) toggleFacilities(false);
 }
 
 function updateFacilities() {
   if (elements['facility-options'].hidden) return;
   const unlocked = getUtilityOverview(city).unlocked;
   const transit = getTransitOverview(city).unlocked;
-  const html = FACILITIES.map(facility => {
-    const disabled = facility.id === 'treatment' && !unlocked;
-    return `<button data-facility="${facility.id}" type="button"${disabled ? ' disabled' : ''}>${svg(facility.icon)}<span>${facility.label}</span><small>${disabled ? '24 人解锁' : facility.description}</small></button>`;
-  }).join('') + `<button data-facility="transit" type="button"${transit ? '' : ' disabled'}>${svg('bus')}<span>街区公交</span><small>${transit ? '管理线路、站点与班次' : '48 人解锁'}</small></button>
-    <button data-facility="notices" type="button">${svg('book')}<span>市政公告</span><small>查阅经营进度和处理记录</small></button>`;
+  const [name, , ids] = GROUPS[facilityCategory];
+  const buttons = ids.map(id => {
+    const item = TOOL_BY_ID.get(id);
+    const [label, icon, description] = MENU_ACTIONS[id] ?? [item.label, item.icon, item.description];
+    const price = CORRIDORS[id]?.price;
+    const lock = id === 'treatment' && !unlocked ? '24 人解锁' :
+      ['transit', 'rail-line', 'metro-line'].includes(id) && !transit ? '48 人解锁' : '';
+    const tile = MODEL_TILES.indexOf(id === 'tree' && treeSpecies !== 'broadleaf' ? treeSpecies : id);
+    const artwork = tile >= 0
+      ? `<span class="model-sample" aria-hidden="true" style="background-position:${tile % 7 * 100 / 6}% ${Math.floor(tile / 7) * 50}%"></span>`
+      : svg(icon);
+    const detail = lock || [price ? price + ' 元/格' : '', description].filter(Boolean).join(' · ');
+    return `<button type="button" data-facility="${id}"${item ? ' data-tool="' + id + '"' : ''}${lock ? ' disabled' : ''}>${artwork}<span>${label}</span>${detail ? '<small>' + detail + '</small>' : ''}</button>`;
+  }).join('');
+  const html = `<div class="module-heading"><button data-back type="button" aria-label="返回建造分类">‹ 分类</button><strong>${name}</strong></div>${buttons}`;
   if (elements['facility-options'].innerHTML !== html) elements['facility-options'].innerHTML = html;
 }
 
@@ -921,7 +1059,62 @@ function locateAt(focus) {
   setTool('inspect');
   setLayer(false);
   selectCell(focus);
-  scene.focus(focus.x, focus.y, 18);
+  scene.focus(focus.x, focus.y, 10);
+}
+
+function saleTime(step) {
+  const { day, time } = cityTime(step);
+  return `第 ${day} 天 ${time}`;
+}
+
+function openSale() {
+  const { firstSale: sale, firstSaleStep, families } = city.simulation;
+  if (firstSaleStep == null) return;
+  const record = elements['sale-record'];
+  record.replaceChildren();
+  const time = document.createElement('p');
+  time.textContent = `${saleTime(firstSaleStep)} · 售出 1 件日用品`;
+  record.append(time);
+  if (sale) {
+    const factory = city.buildings.find(building => building.id === sale.factoryId);
+    const family = families.find(item => item.id === sale.familyId);
+    const home = city.buildings.find(building => building.id === family?.buildingId);
+    const delivery = sale.deliveryStep == null ? '未记录送达时间' : `${saleTime(sale.deliveryStep)} 送达`;
+    addPlace('供货工厂', sale.factoryAddress ?? '未记录供货来源', sale.factoryPosition ?? factory?.entrance);
+    addPlace('收货商店', `${sale.storeAddress} · ${delivery}`, sale.storePosition);
+    const address = sale.homeAddress ?? (home ? `现住 ${home.address}` : '未记录住址');
+    addPlace(`买家 · 第 ${sale.familyId} 户`, `居民 ${sale.memberId} · ${address}`, sale.homePosition ?? home?.entrance);
+  } else {
+    const note = document.createElement('p');
+    note.textContent = '这份存档仅记录了成交时间。';
+    record.append(note);
+  }
+  elements['sale-dialog'].showModal();
+
+  function addPlace(title, description, position) {
+    const row = document.createElement('section');
+    const name = document.createElement('strong');
+    name.textContent = title;
+    const detail = document.createElement('p');
+    detail.textContent = description;
+    row.append(name, detail);
+    if (position) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'text-button';
+      button.textContent = '地图定位';
+      button.setAttribute('aria-label', `定位${title}`);
+      button.addEventListener('click', () => {
+        elements['sale-dialog'].close();
+        for (const dialog of [elements['ledger-dialog'], elements['notice-dialog']]) {
+          if (dialog.open) dialog.close();
+        }
+        locateAt(position);
+      });
+      row.append(button);
+    }
+    record.append(row);
+  }
 }
 
 let lastNotices = '';
@@ -932,15 +1125,20 @@ function updateNotices() {
     ...(summary.resolved ?? []).map(message => ({ ...message, status: '已解除' }))];
   const sale = summary.firstSale;
   const districts = getUtilityOverview(city).districts.filter(item => item.warning);
-  const fingerprint = JSON.stringify([reports, sale, districts.map(item => [item.id, item.backlog.toFixed(1)])]);
+  const saleStep = city.simulation.firstSaleStep;
+  const fingerprint = JSON.stringify([reports, saleStep, sale, districts.map(item => [item.id, item.backlog.toFixed(1)])]);
   if (fingerprint === lastNotices) return;
   lastNotices = fingerprint;
   const list = elements['notice-lines'];
   list.replaceChildren();
-  if (sale) {
-    const { day, time } = cityTime(sale.saleStep);
-    const delivery = cityTime(sale.deliveryStep);
-    appendNotice('首笔本地零售', `第 ${day} 天 ${time} · 第 ${sale.familyId} 户购买 1 件商品，${sale.factoryAddress}于第 ${delivery.day} 天 ${delivery.time}送达${sale.storeAddress}。`, sale.storePosition);
+  if (saleStep != null) {
+    const entry = appendNotice('首笔本地零售', sale ? `${saleTime(saleStep)} · 第 ${sale.familyId} 户在${sale.storeAddress}购买 1 件日用品。` : saleTime(saleStep));
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'text-button';
+    button.textContent = '查看成交记录';
+    button.addEventListener('click', openSale);
+    entry.append(button);
   }
   for (const report of reports) {
     const opened = cityTime(report.firstStep ?? city.step);
@@ -974,15 +1172,37 @@ function updateNotices() {
       entry.append(button);
     }
     list.append(entry);
+    return entry;
   }
 }
 
 function attachControls() {
+  townUi = createTownUi({
+    elements, scene, syncLetteringClock, getCity: () => city, locate: locateAt, buildSchool: () => setTool('school'),
+    trackCargo(id) {
+      const truck = city.industry?.shipments.find(t => t.id === id);
+      if (!truck) return;
+      locateAt(truck.position);
+      trackedTruck = `cargo-${id}`;
+      updateDetails();
+    },
+    saveChange() {
+      discardDawn();
+      scene.setCity(city);
+      markDirty(true);
+      refreshUi(performance.now(), true);
+    },
+  });
+  elements['street-text'].addEventListener('input', event => {
+    if (!command?.plaque) return;
+    command.plaque = { ...command.plaque, text: event.target.value.trim() };
+    updatePreview();
+  });
   transitUi = createTransitUi({
     elements, scene, getCity: () => city, notice, formatMoney, cityTime,
-    beforeOpen() {
+    beforeOpen(mode) {
       setTool('inspect');
-      setLayer(false);
+      setLayer(mode === 'metro');
       selectCell(null);
     },
     showStation(station) { scene.focus(station.x, station.y, 17); },
@@ -995,14 +1215,26 @@ function attachControls() {
       refreshUi(performance.now(), true);
     },
   });
-  elements.tools.innerHTML = TOOLS.map(tool => `<button class="tool" data-tool="${tool.id}" aria-pressed="false" type="button"${tool.color ? ` style="--tool-color:${tool.color}"` : ''}>${svg(tool.icon)}${tool.label}</button>`).join('');
-  elements['facility-button'].addEventListener('click', () => toggleFacilities(elements['facility-options'].hidden));
+  elements.tools.innerHTML = Object.entries(GROUPS).map(([id, [label, icon]]) =>
+    `<button class="tool" type="button" data-group="${id}" aria-haspopup="true">${svg(icon)}${label}</button>`).join('') +
+    `<button class="tool" data-tool="demolish" type="button">${svg('remove')}拆除</button>`;
+  elements['build-button'].addEventListener('click', () => toggleBuildMenu(elements.tools.hidden));
+  elements['finish-tool'].addEventListener('click', () => { setTool('inspect'); viewport.focus(); });
+  elements['facility-button'].addEventListener('click', () => { facilityCategory = 'services'; toggleFacilities(elements['facility-options'].hidden); });
   elements['facility-options'].addEventListener('click', event => {
+    if (event.target.closest('[data-back]')) {
+      toggleBuildMenu(true);
+      elements.tools.querySelector('[data-group="' + facilityCategory + '"]').focus();
+      return;
+    }
     const button = event.target.closest('[data-facility]');
     if (!button || button.disabled) return;
     toggleFacilities(false);
     const facility = button.dataset.facility;
-    if (facility === 'transit') transitUi.open();
+    if (facility === 'industry-overview') townUi.openIndustry();
+    else if (facility === 'education') townUi.openEducation();
+    else if (facility === 'places') townUi.openPlaces();
+    else if (['transit', 'rail-line', 'metro-line'].includes(facility)) transitUi.open({ transit: 'bus', 'rail-line': 'rail', 'metro-line': 'metro' }[facility]);
     else if (facility === 'notices') {
       updateNotices();
       elements['notice-dialog'].showModal();
@@ -1010,10 +1242,31 @@ function attachControls() {
   });
   document.addEventListener('pointerdown', event => {
     if (!event.target.closest('.facilities')) toggleFacilities(false);
+    if (!event.target.closest('.build-menu')) toggleBuildMenu(false);
+  });
+  document.addEventListener('keydown', event => {
+    if (event.key !== 'Escape') return;
+    if (!elements.tools.hidden) {
+      toggleBuildMenu(false);
+      elements['build-button'].focus();
+    } else if (!elements['facility-options'].hidden) {
+      toggleFacilities(false);
+      elements['facility-button'].focus();
+    }
   });
   elements.tools.addEventListener('click', event => {
+    const group = event.target.closest('[data-group]');
+    if (group) {
+      facilityCategory = group.dataset.group;
+      toggleFacilities(true);
+      elements['facility-options'].querySelector('[data-facility]:not(:disabled)')?.focus();
+      return;
+    }
     const button = event.target.closest('[data-tool]');
-    if (button) setTool(button.dataset.tool);
+    if (button) {
+      setTool(button.dataset.tool);
+      viewport.focus({ preventScroll: true });
+    }
   });
   elements.layers.addEventListener('click', event => {
     const button = event.target.closest('[data-layer]');
@@ -1023,7 +1276,9 @@ function attachControls() {
     const button = event.target.closest('[data-option]');
     if (!button || !command) return;
     const key = button.dataset.option;
-    command[key] = key === 'entranceOffset' ? Number(button.dataset.value)
+    if (key === 'species') treeSpecies = button.dataset.value;
+    if (key === 'color') command.plaque = { ...command.plaque, color: button.dataset.value };
+    else command[key] = key === 'entranceOffset' ? Number(button.dataset.value)
       : key === 'enabled' ? button.dataset.value === 'true' : button.dataset.value;
     updatePreview();
   });
@@ -1035,7 +1290,7 @@ function attachControls() {
     if (!cell) return;
     const data = inspectCell(city, cell.x, cell.y);
     const target = !trackedTruck ? (data.building ?? data.zone)?.entrance ?? cell : cell;
-    scene.focus(target.x, target.y, 12);
+    scene.focus(target.x, target.y, 6);
   });
   elements['detail-rescue'].addEventListener('click', () => {
     if (!selected || !rescueMode) return;
@@ -1062,6 +1317,7 @@ function attachControls() {
   elements['zoom-in'].addEventListener('click', () => scene.zoom(0.78));
   elements['zoom-out'].addEventListener('click', () => scene.zoom(1.28));
   elements['reset-view'].addEventListener('click', () => scene.reset());
+  elements['fit-view'].addEventListener('click', () => scene.fit());
   elements.minimap.addEventListener('click', event => {
     const rect = elements.minimap.getBoundingClientRect();
     const x = Math.floor((event.clientX - rect.left) / rect.width * 64);
@@ -1071,12 +1327,8 @@ function attachControls() {
   for (const button of document.querySelectorAll('[data-speed]')) {
     button.addEventListener('click', () => { if (!busy && !document.hidden) setSpeed(Number(button.dataset.speed)); });
   }
-  function toggleGuide(hidden) {
-    city.guideHidden = hidden;
-    if (pendingDawn) pendingDawn.city.guideHidden = hidden;
-    markDirty(true);
-    updateGuide(lastSummary);
-  }
+  elements['detail-sale'].addEventListener('click', openSale);
+  elements['ledger-sale'].addEventListener('click', openSale);
   elements['hide-guide'].addEventListener('click', () => toggleGuide(true));
   elements['show-guide'].addEventListener('click', () => toggleGuide(false));
   elements['guide-focus'].addEventListener('click', () => {
@@ -1085,6 +1337,21 @@ function attachControls() {
       return;
     }
     const { focus, tool } = guideTarget;
+    if (['residential', 'industrial', 'commercial', 'pump'].includes(tool)) {
+      const site = findGuideSite(city, tool);
+      if (!site) {
+        notice(tool !== 'pump' ? '街边没有足够的平整空地。请延长道路，再查找用地。'
+          : city.money < 1200 ? '建泵站需要 1,200 元。' : '请将道路修到淡水湖边，路与水之间留两格平地给泵站。');
+        return;
+      }
+      setTool(tool);
+      const { start } = site.command;
+      scene.focus(start.x, start.y, 15);
+      command = { ...createCommand(start), ...site.command, fixed: true };
+      updatePreview();
+      if (site.needsPipe) notice('用地已临街，开工前还需给入口接通供水。');
+      return;
+    }
     if (!focus) return;
     scene.focus(focus.x, focus.y, tool === 'road' || tool === 'pipe' ? 31 : 17);
     if (tool) setTool(tool);
@@ -1115,11 +1382,10 @@ function attachControls() {
     event.target.value = '';
     if (file) void saveIndependentCity(file);
   });
-  const updateGestureHint = () => { elements['map-position'].textContent = mapGestureHint(); };
-  updateGestureHint();
-  touchInput.addEventListener('change', updateGestureHint);
+  elements['map-position'].textContent = MAP_MOUSE_HINT;
   document.addEventListener('visibilitychange', () => {
     if (!document.hidden) return;
+    if (resumeAfterLettering !== null) resumeAfterLettering = 0;
     setSpeed(0);
     accumulated = 0;
     if (hasChanges) void saveCity();
@@ -1142,7 +1408,7 @@ async function start() {
     scene = createTownScene(viewport, elements.minimap);
     const renderWarning = await adoptCity(savedCity ?? createCity());
     attachControls();
-    attachMapGestures();
+    attachMapControls();
     setTool('inspect');
     scene.draw(1, false);
     elements['start-status'].hidden = true;

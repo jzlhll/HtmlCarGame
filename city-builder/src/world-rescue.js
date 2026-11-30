@@ -1,5 +1,6 @@
+import { freshIntake, groundRoad } from './infrastructure.js';
 import { adjacentCells, cellKey, MAP_SIZE, MAX_ROAD_SLOPE, roadSlope, terrainAt } from './terrain.js';
-import { getWaterNetworks, isBuildingConnected } from './world-networks.js';
+import { getWaterNetworks, isBuildingConnected, pipeServiceCells } from './world-networks.js';
 
 const LAND_CELLS = MAP_SIZE * MAP_SIZE;
 const NEW_CELL_WEIGHT = LAND_CELLS + 1;
@@ -73,21 +74,7 @@ function findRepair(starts, target, existing, legal, road = false, mapId) {
 
 export function findRoadRescue(city, building, connected, occupied) {
   return findRepair([building.roadCell], (key) => connected.has(key), city.roads,
-    ({ x, y }, key) => Boolean(city.roads[key] || (!occupied(key) && terrainAt(x, y, city.mapId)?.type === 'land')), true, city.mapId);
-}
-
-function withinPipeReach(entrance, mapId) {
-  const cells = [entrance];
-  const visited = new Set([cellKey(entrance.x, entrance.y)]);
-  for (const first of [entrance, ...adjacentCells(entrance).filter(({ x, y }) => terrainAt(x, y, mapId)?.type === 'land')]) {
-    for (const cell of adjacentCells(first)) {
-      const key = cellKey(cell.x, cell.y);
-      if (visited.has(key) || terrainAt(cell.x, cell.y, mapId)?.type !== 'land') continue;
-      visited.add(key);
-      cells.push(cell);
-    }
-  }
-  return cells;
+    ({ x, y }, key) => Boolean(groundRoad(city.roads[key]) || (!city.roads[key] && !city.canals?.[key] && !city.rails?.[key] && !occupied(key) && !city.scenery?.[key] && terrainAt(x, y, city.mapId)?.type === 'land')), true, city.mapId);
 }
 
 export function findPipeRescue(city, building) {
@@ -101,11 +88,11 @@ export function findPipeRescue(city, building) {
   }
 
   for (const pump of city.buildings) {
-    if (pump.type !== 'pump' || connectedPumps.has(pump.id) || !isBuildingConnected(city, pump)) continue;
-    for (const { x, y } of withinPipeReach(pump.entrance, city.mapId)) targets.add(cellKey(x, y));
+    if (pump.type !== 'pump' || !freshIntake(city, pump.intake) || connectedPumps.has(pump.id) || !isBuildingConnected(city, pump)) continue;
+    for (const { x, y } of pipeServiceCells(city, pump.entrance)) targets.add(cellKey(x, y));
   }
   if (!targets.size) return [];
 
-  return findRepair(withinPipeReach(building.entrance, city.mapId), (key) => targets.has(key), city.pipes,
+  return findRepair(pipeServiceCells(city, building.entrance).map(({ x, y }) => ({ x, y })), (key) => targets.has(key), city.pipes,
     ({ x, y }) => terrainAt(x, y, city.mapId)?.type === 'land');
 }

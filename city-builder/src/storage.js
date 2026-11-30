@@ -1,3 +1,4 @@
+import { hasRoad, spanCells, validSpan } from './infrastructure.js';
 import { cellKey, MAP_SIZE } from './world.js';
 import { DIRECTIONS, getOutsideEntry, terrainAt } from './terrain.js';
 import { validateUtilities } from './utilities.js';
@@ -6,11 +7,14 @@ import { validateTraffic } from './traffic.js';
 import { initializeMemberServices, initializeServices } from './services.js';
 import { initializeHouseholdLiving } from './living.js';
 
+import { PLANTS, validIndustry } from './industry.js';
+import { STREET_ITEMS, TREE_NAMES, validPlaque } from './streetscape.js';
+
 const DATABASE = 'coastal-town-saves';
 const DATABASE_VERSION = 1;
-const FORMAT_VERSION = 2;
+const FORMAT_VERSION = 5;
 const STORE = 'cities';
-const LOT_SIZES = { residential: [2, 2], industrial: [3, 3], commercial: [2, 2], pump: [2, 2],
+const LOT_SIZES = { ...Object.fromEntries(Object.entries(PLANTS).map(([id, b]) => [id, [b.size, b.depth]])), residential: [2, 2], industrial: [3, 3], commercial: [2, 2], pump: [2, 2],
   school: [3, 2], park: [2, 2], funeral: [3, 2], treatment: [2, 2] };
 
 function failure(code, message, cause) {
@@ -28,7 +32,7 @@ function isCount(value) {
 }
 
 function isPoint(point) {
-  return point && isCount(point.x) && point.x < MAP_SIZE && isCount(point.y) && point.y < MAP_SIZE;
+  return point && isCount(point.x) && point.x < MAP_SIZE && isCount(point.y) && point.y < MAP_SIZE && (point.deck == null || typeof point.deck === 'boolean');
 }
 
 function isRecord(value) {
@@ -48,13 +52,13 @@ function validateLot(lot, partial, city) {
     (direction.x === 0 || entrance.x === (direction.x > 0 ? lot.x + lot.width - 1 : lot.x)) &&
     (direction.y === 0 || entrance.y === (direction.y > 0 ? lot.y + lot.height - 1 : lot.y)) &&
     roadCell?.x === entrance.x + direction.x && roadCell.y === entrance.y + direction.y, '建筑入口与方向');
-  if (lot.type === 'pump') {
+  if (lot.type === 'pump' || lot.type === 'hydro') {
     const intake = lot.intake;
-    check(isPoint(intake) && terrainAt(intake.x, intake.y, city.mapId).type === 'lake' &&
+    check(isPoint(intake) && (terrainAt(intake.x, intake.y, city.mapId).type === 'lake' || lot.type === 'pump' && terrainAt(intake.x, intake.y, city.mapId).type === 'land') &&
       (direction.x !== 0 ? intake.x === (direction.x > 0 ? lot.x - 1 : lot.x + lot.width) &&
         intake.y >= lot.y && intake.y < lot.y + lot.height
         : intake.y === (direction.y > 0 ? lot.y - 1 : lot.y + lot.height) && intake.x >= lot.x && intake.x < lot.x + lot.width),
-    '湖岸泵站进水口');
+    '湖岸取水口');
   }
 }
 
@@ -86,14 +90,14 @@ function validateTrip(trip, city, field) {
     ['truck', 'car', 'walk', 'transit'].includes(trip.mode) &&
     (isCount(trip.targetId) || trip.kind === 'leave' && trip.targetId === null) && isPoint(trip.target) && isPoint(trip.origin) &&
     isCount(trip.startedStep) && trip.startedStep <= city.step && isCount(trip.nextMoveStep) &&
-    typeof trip.waiting === 'boolean' && typeof trip.onRoad === 'boolean' &&
+    typeof trip.waiting === 'boolean' && typeof trip.onRoad === 'boolean' && (trip.lane == null || [0, 1].includes(trip.lane)) &&
     Array.isArray(trip.route) && Array.isArray(trip.history) && trip.history.every(isPoint) &&
     isCount(trip.index) && (trip.waiting || trip.index < trip.route.length), field);
   for (let i = 0; i < trip.route.length; i += 1) {
     const point = trip.route[i];
     const previous = trip.route[i - 1];
     check(isPoint(point) && (!previous || Math.abs(point.x - previous.x) + Math.abs(point.y - previous.y) === 1), field);
-    if (i >= trip.index && !trip.waiting) check(city.roads[cellKey(point.x, point.y)], field);
+    if (i >= trip.index && !trip.waiting) check(hasRoad(city.roads, point), field);
   }
 }
 
@@ -103,11 +107,23 @@ function validateWorld(city) {
   check(city.terrainVersion === 1, '地形格式');
   check(city.mapId === undefined || ['opening', 'benchmark'].includes(city.mapId), '地图标识');
   check(city.removedBuildings === undefined || Array.isArray(city.removedBuildings) && city.removedBuildings.length === 0, '拆除提交');
-  for (const [collection, label] of [['roads', '道路'], ['pipes', '管道']]) {
+  for (const [collection, label] of [['roads', '道路'], ['pipes', '管道'], ['rails', '铁路'], ['metros', '地铁'], ['canals', '引水渠']]) {
     check(isRecord(city[collection]), label);
     for (const [position, point] of Object.entries(city[collection])) {
       check(isPoint(point) && position === cellKey(point.x, point.y) && isCount(point.paid)
-        && terrainAt(point.x, point.y, city.mapId).type === 'land', label);
+        && (collection === 'metros' || collection === 'roads' && point.deckOnly || terrainAt(point.x, point.y, city.mapId).type === 'land'), label);
+      if (collection === 'roads') {
+        check((point.kind == null || ['road', 'avenue'].includes(point.kind)) && (point.signal == null || typeof point.signal === 'boolean') &&
+          (point.deckOnly == null || typeof point.deckOnly === 'boolean') && (!point.deckOnly || point.span && !point.span.end), label);
+        if (point.span) {
+          check(validSpan(point.span, point), '高架桥跨');
+          if (point.span.end) for (const cell of spanCells(point.span)) {
+            const span = city.roads[cellKey(cell.x, cell.y)]?.span;
+            check(span && ['x','y','axis','length','kind','height'].every(k => span[k] === point.span[k]), '高架桥跨连续性');
+          }
+          check(city.roads[cellKey(point.span.x, point.span.y)]?.span?.end, '高架桥台');
+        }
+      }
     }
   }
   const outside = getOutsideEntry(city);
@@ -138,6 +154,7 @@ function validateWorld(city) {
       (building.status === 'open' || isCount(building.finishStep) && building.finishStep > city.step),
     '建筑与施工');
     validateLot(building, false, city);
+    check(building.plaque == null || validPlaque(building.plaque), '建筑贴牌');
     const zoned = ['residential', 'industrial', 'commercial'].includes(building.type);
     const zone = zones.get(building.zoneId);
     if (zoned) {
@@ -146,6 +163,31 @@ function validateWorld(city) {
         building.entrance.x === zone.entrance.x && building.entrance.y === zone.entrance.y, '建筑与分区引用');
     } else check(building.zoneId === null && building.status === 'open', '公共设施');
   }
+  check(isRecord(city.scenery), '街景');
+  const occupied = new Set([...Object.keys(city.roads), ...Object.keys(city.canals), ...Object.keys(city.rails)]);
+  for (const [k, canal] of Object.entries(city.canals)) {
+    const height = terrainAt(canal.x, canal.y, city.mapId).height;
+    check(height > 3 && height <= 5 && (!city.roads[k] || city.roads[k].deckOnly) && !city.rails[k], '引水渠占地');
+  }
+  for (const lot of [...zones.values(), ...buildings.values()]) {
+    for (let y = lot.y; y < lot.y + lot.height; y++) {
+      for (let x = lot.x; x < lot.x + lot.width; x++) {
+        const k = cellKey(x, y);
+        check(!city.canals[k] && !city.rails[k] && !city.roads[k]?.span, '地表设施占地');
+        occupied.add(k);
+      }
+    }
+  }
+  let landmarks = 0;
+  for (const [key, item] of Object.entries(city.scenery)) {
+    check(isRecord(item) && isPoint(item) && key === cellKey(item.x, item.y) &&
+      typeof item.type === 'string' && Object.hasOwn(STREET_ITEMS, item.type) && !occupied.has(key) && terrainAt(item.x, item.y, city.mapId).type === 'land', '街景占地');
+    if (item.type === 'tree') check(typeof item.species === 'string' && Object.hasOwn(TREE_NAMES, item.species), '树种');
+    else check(validPlaque(item.plaque) && typeof item.direction === 'string' && Object.hasOwn(DIRECTIONS, item.direction), '街景牌面');
+    if (item.type === 'landmark') landmarks++;
+  }
+  check(landmarks <= 1, '城市地标');
+  check(validIndustry(city, buildings), '工业设施与货运');
   validateRescue(city, buildings);
   check(validateUtilities(city), '排污记录');
   check(Array.isArray(city.ledger), '账本');
@@ -298,6 +340,7 @@ function validateGoods(city, buildings, simulation) {
       check(isCount(building.stock) && building.stock <= 8 && Array.isArray(building.batches) &&
         building.batches.every(batch => isRecord(batch) && isCount(batch.quantity) && batch.quantity > 0 &&
           (batch.factoryId === null || isCount(batch.factoryId)) &&
+          (batch.factoryPosition == null || isPoint(batch.factoryPosition)) &&
           (batch.deliveryStep === null || isCount(batch.deliveryStep) && batch.deliveryStep <= city.step)) &&
         building.batches.reduce((count, batch) => count + batch.quantity, 0) === building.stock, '货架库存与批次');
     }
@@ -305,6 +348,7 @@ function validateGoods(city, buildings, simulation) {
   }
   for (const truck of trucks.values()) {
     check(truck.id === truck.factoryId && isPoint(truck.origin) && isPoint(truck.position) && typeof truck.retiring === 'boolean' &&
+      (truck.factoryPosition == null || isPoint(truck.factoryPosition)) &&
       (truck.retiring ? !buildings.has(truck.factoryId) && truck.shipment !== null
         : buildings.get(truck.factoryId)?.type === 'industrial'), '货车归属和位置');
     validateTrip(truck.trip, city, '货运行程');
@@ -345,6 +389,8 @@ function validateGoods(city, buildings, simulation) {
     const sale = simulation.firstSale;
     check(isRecord(sale) && isCount(sale.familyId) && typeof sale.memberId === 'string' && isCount(sale.storeId) &&
       typeof sale.storeAddress === 'string' && isPoint(sale.storePosition) && sale.saleStep === simulation.firstSaleStep &&
+      (sale.homePosition == null || isPoint(sale.homePosition)) && (sale.factoryPosition == null || isPoint(sale.factoryPosition)) &&
+      (sale.homeAddress == null || typeof sale.homeAddress === 'string') &&
       (sale.factoryId === null || isCount(sale.factoryId)) &&
       (sale.deliveryStep === null || isCount(sale.deliveryStep) && sale.deliveryStep <= sale.saleStep), '首次成交来源');
   }
@@ -356,7 +402,8 @@ function validateDays(city, simulation) {
   for (const [index, entry] of simulation.days.entries()) {
     check(isRecord(entry) && entry.day === index + 1 && entry.endStep === entry.day * 2880 - 720 &&
       Number.isSafeInteger(entry.construction) && isCount(entry.householdTax) && isCount(entry.businessTax) &&
-      isCount(entry.maintenance) && entry.net === entry.householdTax + entry.businessTax - entry.maintenance &&
+      isCount(entry.maintenance) && isCount(entry.materialCosts ?? 0) && isCount(entry.exportIncome ?? 0) &&
+      entry.net === entry.householdTax + entry.businessTax + (entry.exportIncome ?? 0) - (entry.materialCosts ?? 0) - entry.maintenance &&
       Number.isSafeInteger(entry.balance), '日结账期');
     positiveDays = entry.net > 0 ? positiveDays + 1 : 0;
   }
@@ -405,6 +452,7 @@ function migrateFirstFormat(original) {
   const simulation = city.simulation;
   city.rescue ??= { grant: null, lostRoad: [], lostWater: [] };
   city.removedBuildings ??= [];
+  city.scenery = {};
   city.mapId ??= 'opening';
   initializeServices(city);
   for (const family of simulation.families) {
@@ -439,9 +487,23 @@ function migrateFirstFormat(original) {
 function currentFormat(snapshot) {
   check(isRecord(snapshot) && Number.isSafeInteger(snapshot.formatVersion), '格式版本');
   if (snapshot.formatVersion > FORMAT_VERSION) throw failure('newer-format', '这份城市存档需要更新版本的游戏。');
-  if (snapshot.formatVersion === 1) return migrateFirstFormat(snapshot.city);
   if (snapshot.formatVersion < 1) throw failure('old-format', '这份旧存档缺少当前格式要求的经营记录。');
-  return snapshot;
+  if (snapshot.formatVersion < 4) {
+    const city = snapshot.formatVersion === 1 ? migrateFirstFormat(snapshot.city).city : structuredClone(snapshot.city);
+    check(isRecord(city), '城市');
+    if (snapshot.formatVersion === 2) city.scenery = {};
+    city.canals = {}; city.rails = {}; city.metros = {};
+    for (const truck of city.industry?.shipments ?? []) {
+      const trip = truck.trip;
+      check(isRecord(trip) && Array.isArray(trip.route), '工业货车行程');
+      if (trip.route.slice(trip.index).some(p => !isPoint(p) || !city.roads?.[cellKey(p.x, p.y)])) trip.waiting = true;
+      Object.assign(trip, { mode: 'truck', kind: 'cargo', origin: trip.route[0] ?? truck.position,
+        target: city.buildings.find(b => b.id === truck.to)?.roadCell ?? getOutsideEntry(city),
+        history: [], startedStep: city.step, nextMoveStep: city.step + 1, onRoad: trip.index > 0 });
+    }
+    return { formatVersion: FORMAT_VERSION, city };
+  }
+  return snapshot.formatVersion === 4 ? { formatVersion: FORMAT_VERSION, city: snapshot.city } : snapshot;
 }
 
 function validateCurrent(snapshot) {

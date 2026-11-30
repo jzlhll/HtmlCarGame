@@ -2,7 +2,6 @@
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#f4eee2">
   <title>沿海小镇</title>
   <link rel="stylesheet" href="./style.css">
@@ -22,6 +21,9 @@
     <symbol id="icon-map" viewBox="0 0 24 24"><path d="M3 6.5 9 4l6 2.5L21 4v13.5L15 20l-6-2.5L3 20Zm6-2.5v13.5m6-11V20"/></symbol>
     <symbol id="icon-pointer" viewBox="0 0 24 24"><path d="m6 3 13 10-6 .5-3 6.5Z"/></symbol>
     <symbol id="icon-road" viewBox="0 0 24 24"><path d="M7 4 3 20M17 4l4 16M12 5v3m0 3v2m0 3v3"/></symbol>
+    <symbol id="icon-bridge" viewBox="0 0 24 24"><path d="M2 15h20M3 14l5-5h8l5 5M7 13v7m10-7v7M3 20h6m6 0h6"/></symbol>
+    <symbol id="icon-rail" viewBox="0 0 24 24"><path d="M8 3 5 21M16 3l3 18M8 5h8M7 9h10M7 13h10M6 17h12M5 21h14"/></symbol>
+    <symbol id="icon-signal" viewBox="0 0 24 24"><rect x="8" y="2" width="8" height="15" rx="3"/><path d="M12 17v5m-2 0h4"/><circle cx="12" cy="6" r="1"/><circle cx="12" cy="12" r="1"/></symbol>
     <symbol id="icon-home" viewBox="0 0 24 24"><path d="M3 11 12 3l9 8M6 10v10h12V10M10 20v-6h4v6"/></symbol>
     <symbol id="icon-shop" viewBox="0 0 24 24"><path d="M5 12v8h14v-8M4 6h16l1 5c-1 2-4 2-5.5 0-1.5 2-5.5 2-7 0C7 13 4 13 3 11Zm4 10h3m3 4v-5h2"/></symbol>
     <symbol id="icon-factory" viewBox="0 0 24 24"><path d="M4 20V9l5 3V8l6 4V4h4l1 16Zm4-4h1m3 0h1m3 0h1"/></symbol>
@@ -39,6 +41,9 @@
     <symbol id="icon-chevron" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
     <symbol id="icon-check" viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/></symbol>
     <symbol id="icon-truck" viewBox="0 0 24 24"><path d="M3 6h11v10H3Zm11 4h4l3 4v2h-7"/><circle cx="7" cy="17" r="2"/><circle cx="17" cy="17" r="2"/></symbol>
+    <symbol id="icon-board" viewBox="0 0 24 24"><path d="M3 4h18v11H3zM7 15v6m10-6v6M6 8h12m-12 3h7"/></symbol>
+    <symbol id="icon-wind" viewBox="0 0 24 24"><path d="M12 11v10m-3 0h6m-3-10L9 3l4 5-1 3Zm0 0 9-1-6 3-3-2Zm0 0-5 7 1-7 4 0Z"/></symbol>
+    <symbol id="icon-beacon" viewBox="0 0 24 24"><path d="m7 21 2-11h6l2 11M7 10h10M9 9V6l3-3 3 3v3M6 21h12m-9-6h6M2 6l4-1m12 0 4 1"/></symbol>
     <symbol id="icon-school" viewBox="0 0 24 24"><path d="M3 9 12 4l9 5M5 9v11h14V9m-8 11v-6h2v6M8 11h1m6 0h1M12 4V2m0 0h4"/></symbol>
     <symbol id="icon-park" viewBox="0 0 24 24"><path d="M4 20h16m-8 0v-4m-4 0h8l-3-4h2l-3-7-3 7h2Z"/></symbol>
     <symbol id="icon-service" viewBox="0 0 24 24"><path d="M4 20V9l8-5 8 5v11Zm5 0v-6h6v6m-3-7V7m-2 2h4"/></symbol>
@@ -54,7 +59,7 @@
         <div class="town-stat"><svg class="stat-icon coin"><use href="#icon-coin"/></svg><span><small>市政余额</small><strong id="money">—</strong></span></div>
         <div class="town-stat"><svg class="stat-icon residents"><use href="#icon-people"/></svg><span><small>常住人口</small><strong id="population">—</strong></span></div>
         <div class="town-stat previous-net" id="net-stat" hidden><span><small>昨日运营</small><strong id="previous-net"></strong></span></div>
-        <button id="ledger-button" class="utility-button ledger-button" type="button" aria-haspopup="dialog"><svg><use href="#icon-book"/></svg><span>账本</span></button>
+        <button id="ledger-button" class="utility-button ledger-button" type="button" aria-label="账本" title="账本" aria-haspopup="dialog"><svg><use href="#icon-book"/></svg><span>账本</span></button>
       </div>
       <div class="time-controls">
         <div class="clock"><svg><use href="#icon-sun"/></svg><span><small id="day">第 1 天</small><strong id="clock">06:00</strong></span></div>
@@ -63,7 +68,7 @@
           <button class="speed" data-speed="1" type="button" title="一倍速" aria-pressed="false">1×</button>
           <button class="speed" data-speed="3" type="button" title="三倍速" aria-pressed="false">3×</button>
         </div>
-        <button id="save-button" class="utility-button save-button" type="button" aria-haspopup="dialog"><svg><use href="#icon-save"/></svg><span>存档</span></button>
+        <button id="save-button" class="utility-button save-button" type="button" aria-label="存档" title="存档" aria-haspopup="dialog"><svg><use href="#icon-save"/></svg><span>存档</span></button>
       </div>
     </header>
 
@@ -74,6 +79,7 @@
         <span id="map-sea" class="place-label water-label">东岸海湾</span>
         <span id="map-mountain" class="place-label mountain-label">北岭</span>
         <span id="map-entry" class="place-label entry-label"><svg><use href="#icon-pin"/></svg>城外公路末端</span>
+        <span id="map-landmark" class="place-label entry-label" hidden></span>
         <span id="map-address" class="place-label address-label" hidden></span>
       </div>
 
@@ -84,10 +90,10 @@
         <p id="guide-description"></p>
         <button id="guide-focus" class="text-button" type="button"><svg><use href="#icon-pin"/></svg><span>定位到公路末端</span><svg><use href="#icon-chevron"/></svg></button>
       </aside>
-      <button id="show-guide" class="map-button show-guide" type="button" hidden><svg><use href="#icon-map"/></svg>开城向导</button>
+      <button id="show-guide" class="map-button show-guide" type="button" aria-controls="guide" aria-expanded="false" hidden><svg><use href="#icon-map"/></svg><span>开城向导</span></button>
 
       <aside id="transit-panel" class="transit-panel card" hidden aria-labelledby="transit-title">
-        <div class="card-eyebrow"><svg><use href="#icon-bus"/></svg><span id="transit-title">街区公交</span><button id="close-transit" class="icon-button" type="button" aria-label="关闭公交面板"><svg><use href="#icon-close"/></svg></button></div>
+        <div class="card-eyebrow"><svg><use href="#icon-bus"/></svg><span id="transit-title">公共交通</span><button id="close-transit" class="icon-button" type="button" aria-label="关闭公共交通面板"><svg><use href="#icon-close"/></svg></button></div>
         <div id="transit-body"></div>
       </aside>
       <aside id="details" class="details card" hidden aria-labelledby="details-title">
@@ -95,7 +101,18 @@
         <h2 id="details-title"></h2>
         <ul id="details-lines"></ul>
         <div id="traffic-reports"></div>
+        <form id="plaque-editor" class="plaque-editor" hidden>
+          <label>牌面文字<input id="plaque-text" type="text" autocomplete="off" placeholder="输入店名、校名或标语"></label>
+          <label>配色<select id="plaque-color"></select></label>
+          <p id="plaque-hint" role="status">最多十二个字符，清空可移除文字。</p>
+          <div><button id="plaque-save" class="primary-button" type="submit">保存贴牌</button> <button id="plaque-cancel" class="secondary-button" type="button">取消</button></div>
+        </form>
         <div class="detail-actions">
+          <button id="detail-plaque" class="text-button" type="button" hidden>编辑贴牌</button>
+          <button id="plant-switch" class="text-button" type="button" hidden>暂停运行</button>
+          <button id="detail-industry" class="text-button" type="button" hidden>工业与电力</button>
+          <button id="detail-education" class="text-button" type="button" hidden>查看教育总览</button>
+          <button id="detail-sale" class="text-button" type="button" hidden>查看首笔成交</button>
           <button id="detail-focus" class="text-button" type="button"><svg><use href="#icon-pin"/></svg><span>拉近查看</span></button>
           <button id="detail-vehicle" class="text-button" type="button" hidden><svg><use href="#icon-truck"/></svg><span>追踪货车</span></button>
           <button id="detail-rescue" class="text-button" type="button" hidden><svg><use href="#icon-road"/></svg><span>预览市政救助</span></button>
@@ -110,11 +127,13 @@
           <button id="zoom-out" class="map-button" type="button" title="缩小" aria-label="缩小"><svg><use href="#icon-minus"/></svg></button>
         </div>
         <button id="reset-view" class="map-button" type="button" title="返回原视角" aria-label="返回原视角"><svg><use href="#icon-rotate"/></svg></button>
+        <button id="fit-view" class="map-button" type="button" title="查看全城" aria-label="查看全城"><svg><use href="#icon-map"/></svg></button>
       </div>
 
       <section id="preview" class="preview card" hidden aria-label="建造预览">
         <div class="preview-titles"><strong id="preview-title"></strong><span id="preview-cost"></span></div>
         <p id="preview-message" aria-live="polite"></p>
+        <label id="street-lettering" class="street-lettering" hidden>牌面文字<input id="street-text" type="text" autocomplete="off" placeholder="最多十二个字符"></label>
         <div id="preview-options" class="preview-options"></div>
         <div class="preview-actions">
           <button id="cancel-build" class="secondary-button" type="button">取消落点</button>
@@ -123,8 +142,8 @@
       </section>
 
       <div id="map-legend" class="map-legend" hidden>
-        <div id="map-scale">街区视角</div>
-        <span id="map-position">拖动平移 · 滚轮缩放</span>
+        <div id="map-scale">街区视角</div><div id="scale-bar" class="scale-bar"></div>
+        <span id="map-position">左键拖动平移 · 右键旋转 · 滚轮缩放</span>
         <div id="pipe-legend" hidden><span class="legend-key supplied"></span>已供水 <span class="legend-key empty"></span>未接通</div>
         <div id="sewage-legend" hidden><span class="legend-key drain"></span>排放区 <span class="legend-key backed-up"></span>积压告警</div>
       </div>
@@ -136,7 +155,11 @@
     </section>
 
     <footer class="bottom-bar">
-      <div id="tools" class="toolbar" role="group" aria-label="建造工具"></div>
+      <div class="build-menu">
+        <button id="build-button" class="utility-button" type="button" aria-expanded="false" aria-controls="tools"><svg><use href="#icon-road"/></svg><span>建造</span></button>
+        <div id="tools" class="toolbar card" role="group" aria-label="建造工具" hidden></div>
+      </div>
+      <button id="finish-tool" class="text-button" type="button" hidden>结束</button>
       <div class="toolbar-options">
         <div class="facilities">
           <button id="facility-button" class="utility-button" type="button" aria-expanded="false" aria-controls="facility-options"><svg><use href="#icon-school"/></svg>市政设施</button>
@@ -158,7 +181,26 @@
   <dialog id="ledger-dialog" class="game-dialog">
     <form method="dialog" class="dialog-heading"><h2>市政账本</h2><button class="icon-button" aria-label="关闭账本"><svg><use href="#icon-close"/></svg></button></form>
     <div id="ledger-summary" class="ledger-summary"></div>
+    <button id="ledger-sale" class="text-button" type="button" hidden>查看首笔成交</button>
     <ol id="ledger-lines"></ol>
+  </dialog>
+  <dialog id="industry-dialog" class="game-dialog" aria-labelledby="industry-title">
+    <form method="dialog" class="dialog-heading"><h2 id="industry-title">工业与电力</h2><button class="icon-button" aria-label="关闭工业总览"><svg><use href="#icon-close"/></svg></button></form>
+    <div id="industry-body"></div>
+  </dialog>
+  <dialog id="education-dialog" class="game-dialog" aria-labelledby="education-title">
+    <form method="dialog" class="dialog-heading"><h2 id="education-title">小镇教育</h2><button class="icon-button" aria-label="关闭教育总览"><svg><use href="#icon-close"/></svg></button></form>
+    <div id="education-body"></div>
+    <button id="build-school" class="primary-button" type="button">选址建小学</button>
+  </dialog>
+  <dialog id="places-dialog" class="game-dialog" aria-labelledby="places-title">
+    <form method="dialog" class="dialog-heading"><h2 id="places-title">查找地点</h2><button class="icon-button" aria-label="关闭地点搜索"><svg><use href="#icon-close"/></svg></button></form>
+    <input id="places-query" class="places-query" type="search" placeholder="输入牌面、类别或地址" aria-label="搜索地点">
+    <div id="places-results"></div>
+  </dialog>
+  <dialog id="sale-dialog" class="game-dialog" aria-labelledby="sale-title">
+    <form method="dialog" class="dialog-heading"><h2 id="sale-title">首笔本地成交</h2><button class="icon-button" aria-label="关闭成交记录"><svg><use href="#icon-close"/></svg></button></form>
+    <div id="sale-record"></div>
   </dialog>
   <dialog id="save-dialog" class="game-dialog">
     <form method="dialog" class="dialog-heading"><h2>城市存档</h2><button class="icon-button" aria-label="关闭存档"><svg><use href="#icon-close"/></svg></button></form>

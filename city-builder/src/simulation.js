@@ -1,3 +1,4 @@
+import { directionalLanes, hasRoad, roadKey, signalColor } from './infrastructure.js';
 import {
   getOutsideEntry,
   canFundZone,
@@ -8,7 +9,7 @@ import {
   getWaterConnection,
   getWaterNetworks,
   getZoneSubsidy,
-  recordTransaction
+  recordTransaction, roadMaintenance
 } from './world.js';
 import { getRoadDistance, getRoadNeighbors } from './world-networks.js';
 import { compareFreightSources, freightNeedsDetour, getFreightRoute, getVehicleTravel, getVehicleTravelSteps, recordLineTraffic, recordRoadPass, settleTrafficDay } from './traffic.js';
@@ -16,7 +17,7 @@ import { createStaffingForecast } from './staffing-forecast.js';
 import { advanceUtilities, synchronizeUtilities } from './utilities.js';
 import {
   advanceTransit, arriveTransitVehicle, cancelTransitPassenger, getTransitMaintenance, getTransitVehicles,
-  planTransit, startTransitPassenger, synchronizeTransit
+  planTransit, railCrossings, startTransitPassenger, synchronizeTransit
 } from './transit.js';
 import {
   admitStudents, admitTemporaryStudents, arriveAtService, arriveHearse, deceasedInHouse, dispatchPickups, hasPendingPickup,
@@ -27,18 +28,20 @@ import {
   releaseRecoveredRooms, settleHouseholdRatings, streetAllowsAdmission, streetRating, synchronizeRelocations, updateLiving
 } from './living.js';
 
+import { PLANTS, advanceIndustry, deliverCargo, factoryPower } from './industry.js';
+
 const DAY = 2880;
 const INITIAL_TIME = 720;
 const ZONING_INTERVAL = 20;
 const OPEN_SHOP = 840;
 const CLOSE_SHOP = 2400;
 const SHOPPING_TIME = 2040;
-const WORK_START = { industrial: 960, commercial: 1200, school: 960 };
+export const WORK_START = { industrial: 960, commercial: 1200, school: 960 };
 const WORK_END = { industrial: 1920, commercial: 2160, school: 1800 };
 const WORK_CAPACITY = { industrial: 4, commercial: 2, school: 1 };
 const WATER = { industrial: 8, commercial: 2, school: 4, funeral: 4 };
-const MAINTENANCE = { pump: 20, industrial: 12, commercial: 8, school: 12, park: 4, funeral: 8, treatment: 8 };
-const LABEL = { residential: '住宅', industrial: '工厂', commercial: '商店', pump: '泵站', school: '小学', park: '公园', funeral: '殡仪服务站', treatment: '污水处理站' };
+const MAINTENANCE = { ...Object.fromEntries(Object.entries(PLANTS).map(([id, rule]) => [id, rule.maintenance])), pump: 20, industrial: 12, commercial: 8, school: 12, park: 4, funeral: 8, treatment: 8 };
+const LABEL = { ...Object.fromEntries(Object.entries(PLANTS).map(([id, rule]) => [id, rule.name])), residential: '住宅', industrial: '工厂', commercial: '商店', pump: '泵站', school: '小学', park: '公园', funeral: '殡仪服务站', treatment: '污水处理站' };
 const FACTORY_CAPACITY = 16;
 const TRUCK_CAPACITY = 4;
 const SHELF_TARGET = 4;
@@ -62,7 +65,7 @@ function key(position) {
 }
 
 function samePoint(a, b) {
-  return Boolean(a && b && a.x === b.x && a.y === b.y);
+  return Boolean(a && b && a.x === b.x && a.y === b.y && Boolean(a.deck) === Boolean(b.deck));
 }
 
 function random(simulation) {
@@ -186,9 +189,9 @@ export function configureFixtureCandidates(city, initial, candidates) {
 
 function topology(city) {
   const saved = caches.get(city);
-  if (saved?.roads === city.roads && saved?.pipes === city.pipes && saved?.buildings === city.buildings) return saved;
+  if (saved?.roads === city.roads && saved?.pipes === city.pipes && saved.canals === city.canals && saved?.buildings === city.buildings) return saved;
   const context = {
-    roads: city.roads, pipes: city.pipes, buildings: city.buildings,
+    roads: city.roads, pipes: city.pipes, canals: city.canals, buildings: city.buildings,
     connected: getRoadConnections(city), networks: getWaterNetworks(city),
     routes: new Map(), markets: new Map(), degrees: new Map()
   };
@@ -199,9 +202,9 @@ function topology(city) {
 }
 
 function routeBetween(city, from, to) {
-  if (!from || !to || !city.roads[key(from)] || !city.roads[key(to)]) return null;
+  if (!from || !to || !hasRoad(city.roads, from) || !hasRoad(city.roads, to)) return null;
   const context = topology(city);
-  const routeKey = `${key(from)}/${key(to)}`;
+  const routeKey = `${roadKey(from)}/${roadKey(to)}`;
   if (!context.routes.has(routeKey)) context.routes.set(routeKey, getRoadRoute(city, from, to));
   return context.routes.get(routeKey);
 }
@@ -234,15 +237,15 @@ function serviceBridge(city) {
 }
 
 function marketFor(city, point) {
-  if (!point || !city.roads[key(point)]) return null;
+  if (!hasRoad(city.roads, point)) return null;
   const { markets } = topology(city);
-  const start = key(point);
+  const start = roadKey(point);
   if (!markets.has(start)) {
     const pending = [point];
     markets.set(start, start);
     for (const point of pending) {
       for (const cell of getRoadNeighbors(city.roads, point, city.mapId)) {
-        const next = key(cell);
+        const next = roadKey(cell);
         if (markets.has(next)) continue;
         markets.set(next, start);
         pending.push(cell);
@@ -476,7 +479,7 @@ function finishBuildings(city) {
       building.progress = 0;
       city.simulation.trucks.push({
         id: building.id, factoryId: building.id, origin: building.roadCell,
-        factoryAddress: building.address,
+        factoryAddress: building.address, factoryPosition: building.entrance,
         position: building.roadCell, shipment: null, trip: null, retiring: false
       });
     } else if (building.type === 'commercial') {
@@ -537,7 +540,7 @@ export function seedFixtureStoreStock(city, storeId, factoryId, quantity) {
   if (store?.type !== 'commercial' || store.status !== 'open' || factory?.type !== 'industrial' ||
     !Number.isSafeInteger(quantity) || quantity <= 0 || store.stock + quantity > 8) throw new Error('Fixture stock exceeds available shelves');
   store.stock += quantity;
-  store.batches.push({ factoryId, factoryAddress: factory.address, deliveryStep: city.step, quantity });
+  store.batches.push({ factoryId, factoryAddress: factory.address, factoryPosition: factory.entrance, deliveryStep: city.step, quantity });
   city.simulation.totals.produced += quantity;
   city.simulation.totals.delivered += quantity;
   city.simulation.firstDeliveryStep ??= city.step;
@@ -610,10 +613,14 @@ function completeSale(city, family, store) {
   family.waitSince = null;
   city.simulation.totals.sold += 1;
   if (city.simulation.firstSaleStep === null) {
+    const { byId } = topology(city);
+    const home = byId.get(family.buildingId);
     city.simulation.firstSaleStep = city.step;
     city.simulation.firstSale = {
       familyId: family.id, memberId: family.shopperId, storeId: store.id, storeAddress: store.address,
+      homeAddress: home?.address ?? null, homePosition: home?.entrance ?? null,
       storePosition: store.entrance, factoryId: batch.factoryId, factoryAddress: batch.factoryAddress,
+      factoryPosition: batch.factoryPosition ?? byId.get(batch.factoryId)?.entrance ?? null,
       deliveryStep: batch.deliveryStep, saleStep: city.step
     };
   }
@@ -654,7 +661,8 @@ function completeTruckTrip(city, truck, trip) {
       order.remaining -= quantity;
       order.reserved -= quantity;
       store.stock += quantity;
-      store.batches.push({ factoryId: truck.factoryId, factoryAddress: truck.factoryAddress, deliveryStep: city.step, quantity });
+      const factoryPosition = truck.factoryPosition ?? byId.get(truck.factoryId)?.entrance ?? null;
+      store.batches.push({ factoryId: truck.factoryId, factoryAddress: truck.factoryAddress, factoryPosition, deliveryStep: city.step, quantity });
       truck.shipment.quantity -= quantity;
       if (truck.shipment.quantity) {
         truck.shipment.orderId = null;
@@ -687,9 +695,9 @@ function prepareMovement(city, owner, freight = false) {
     ? topology(city).byId.get(trip.targetId)?.roadCell : trip.target;
   if (!target) return;
   const source = [owner.position, ...trip.route.slice(0, trip.index + 1).reverse(), ...trip.history.slice().reverse(), trip.origin]
-    .find(position => city.roads[key(position)]);
+    .find(position => hasRoad(city.roads, position));
   const remaining = trip.route.slice(trip.index);
-  const valid = !trip.waiting && samePoint(target, trip.target) && remaining.every((point) => city.roads[key(point)]);
+  const valid = !trip.waiting && samePoint(target, trip.target) && remaining.every(point => hasRoad(city.roads, point));
   const restricted = freight && freightNeedsDetour(city, remaining);
   if (valid && !restricted) return;
   const route = trip.mode === 'walk' ? routeBetween(city, source, target) : getVehicleTravel(city, source, target, freight).route;
@@ -709,8 +717,9 @@ function prepareMovement(city, owner, freight = false) {
 function activeMovers(city) {
   const { families, trucks } = city.simulation;
   const active = [];
+  for (const cargo of city.industry?.shipments ?? []) if (cargo.trip) active.push({ owner: cargo, cargo });
   for (const truck of trucks) if (truck.trip) active.push({ owner: truck, truck });
-  for (const bus of getTransitVehicles(city)) if (bus.trip) active.push({ owner: bus, bus });
+  for (const bus of getTransitVehicles(city)) if (bus.trip?.mode === 'bus') active.push({ owner: bus, bus });
   for (const hearse of city.services.hearses) if (hearse.trip) active.push({ owner: hearse, hearse });
   for (const family of families) {
     if (family.trip) active.push({ owner: family, family });
@@ -764,24 +773,25 @@ function completeMemberTrip(city, family, member, trip) {
 }
 
 function advanceMover(city, mover) {
-  const { owner, family, member, truck, hearse, bus } = mover;
+  const { owner, family, member, truck, hearse, bus, cargo } = mover;
   const trip = owner.trip;
   if (trip.index < trip.route.length - 1) {
     if (trip.mode !== 'walk' && trip.onRoad) {
-      recordRoadPass(city, owner.position, { waiting: Math.max(0, city.step - trip.nextMoveStep), truck: Boolean(truck),
+      recordRoadPass(city, owner.position, { waiting: Math.max(0, city.step - trip.nextMoveStep), truck: Boolean(truck || cargo),
         next: trip.route[trip.index + 1] });
     }
     trip.index += 1;
     owner.position = trip.route[trip.index];
     trip.onRoad = true;
     trip.nextMoveStep = city.step + (trip.mode === 'walk' ? 2 : 1);
-    if (trip.mode !== 'walk' && trip.index === trip.route.length - 1) recordRoadPass(city, owner.position, { truck: Boolean(truck) });
+    if (trip.mode !== 'walk' && trip.index === trip.route.length - 1) recordRoadPass(city, owner.position, { truck: Boolean(truck || cargo) });
     if (trip.mode === 'car') family.car.position = owner.position;
-    if (truck) recordTruckPass(city, trip, owner.position, period(city.step), serviceBridge(city));
+    if (truck || cargo) recordTruckPass(city, trip, owner.position, period(city.step), serviceBridge(city));
   }
   if (trip.index < trip.route.length - 1) return false;
   owner.trip = null;
-  if (truck) completeTruckTrip(city, truck, trip);
+  if (cargo) deliverCargo(city, cargo, recordTransaction);
+  else if (truck) completeTruckTrip(city, truck, trip);
   else if (bus) arriveTransitVehicle(city, bus);
   else if (hearse) arriveHearse(city, hearse, trip, serviceBridge(city));
   else if (member) completeMemberTrip(city, family, member, trip);
@@ -792,7 +802,7 @@ function advanceMover(city, mover) {
 
 function degree(city, point) {
   const context = topology(city);
-  const id = key(point);
+  const id = roadKey(point);
   if (!context.degrees.has(id)) {
     context.degrees.set(id, getRoadNeighbors(city.roads, point, city.mapId).length);
   }
@@ -804,13 +814,14 @@ function heading(from, to) {
 }
 
 function roadSlot(point, direction) {
-  return `${key(point)}:${direction}`;
+  return `${roadKey(point)}:${direction}`;
 }
 
 function moveTraffic(city) {
   const pending = [];
   const occupied = new Set();
   const junctions = city.simulation.junctions;
+  const closed = railCrossings(city);
   let arrivals = false;
   for (const mover of activeMovers(city)) {
     const trip = mover.owner.trip;
@@ -823,15 +834,19 @@ function moveTraffic(city) {
     }
     const current = mover.owner.position;
     const previous = trip.route[trip.index - 1] ?? trip.history.at(-1);
-    const currentSlot = trip.onRoad && previous && current ? roadSlot(current, heading(previous, current)) : null;
+    const currentSlot = trip.onRoad && previous && current ? roadSlot(current, heading(previous, current)) + '/' + (trip.lane ?? 0) : null;
     if (currentSlot) occupied.add(currentSlot);
     if (trip.waiting || city.step < trip.nextMoveStep) continue;
     const next = trip.route[trip.index + 1];
+    if (next && !next.deck && closed.has(key(next))) continue;
     const direction = next ? heading(current, next) : -1;
     const intersection = next && degree(city, next) >= 3 ? key(next) : null;
+    const road = next && city.roads[key(next)];
+    if (intersection && (road.signal ?? degree(city, next) >= 4) && signalColor(city.step, next, direction % 2) !== 'green') continue;
+    const laneCount = next ? directionalLanes(road, next.deck) : 1;
     const order = intersection ? (direction - (junctions[intersection] ?? -1) + 3) % 4 : 0;
     const arrival = trip.onRoad ? trip.nextMoveStep - 1 : trip.startedStep;
-    pending.push({ mover, currentSlot, intersection, order, direction, arrival, destinationSlot: next ? roadSlot(next, direction) : null });
+    pending.push({ mover, currentSlot, intersection, order, direction, arrival, laneCount, destinationSlot: next ? roadSlot(next, direction) : null });
   }
   pending.sort((a, b) => a.arrival - b.arrival || a.order - b.order || a.mover.owner.trip.startedStep - b.mover.owner.trip.startedStep);
   const passed = new Set();
@@ -840,20 +855,29 @@ function moveTraffic(city) {
     moved = false;
     for (let index = 0; index < pending.length; index += 1) {
       const movement = pending[index];
-      if (occupied.has(movement.destinationSlot) || passed.has(movement.intersection)) continue;
+      if (passed.has(movement.intersection)) continue;
+      let lane = 0;
+      while (lane < movement.laneCount && occupied.has(movement.destinationSlot + '/' + lane)) lane++;
+      if (lane === movement.laneCount) continue;
+      movement.mover.owner.trip.lane = lane;
       occupied.delete(movement.currentSlot);
       if (movement.intersection) {
         passed.add(movement.intersection);
         junctions[movement.intersection] = movement.direction;
       }
       const arrived = advanceMover(city, movement.mover);
-      if (!arrived) occupied.add(movement.destinationSlot);
+      if (!arrived) occupied.add(movement.destinationSlot + '/' + lane);
       pending.splice(index, 1);
       index -= 1;
       moved = true;
     }
   }
-  return arrivals;
+  const occupiedCrossings = new Set();
+  if (closed.size) for (const slot of occupied) {
+    const point = slot.split(':')[0];
+    if (closed.has(point)) occupiedCrossings.add(point);
+  }
+  return { arrivals, occupiedCrossings };
 }
 
 export function assignFreight(city) {
@@ -934,7 +958,7 @@ function expectedSales(city, market, rows, workplaces, assignments) {
         factoryCapacity: FACTORY_CAPACITY, workPerGood: WORK_PER_GOOD
       },
       building: id => topology(city).byId.get(id),
-      water: factory => (waterState(city).points.get(factory.id)?.received ?? 0) / WATER.industrial,
+      water: factory => factoryPower(city, factory) * (waterState(city).points.get(factory.id)?.received ?? 0) / WATER.industrial,
       walkingSteps: (from, to) => getRoadDistance(city, from, to) * 2,
       freightTravel: (from, to) => getFreightRoute(city, from, to),
       routeSteps: path => getVehicleTravelSteps(city, path)
@@ -1144,7 +1168,7 @@ function produce(city) {
   const water = waterState(city);
   for (const [factory, workerCount] of activeFactories) {
     if (factory.stock >= FACTORY_CAPACITY) continue;
-    factory.progress += workerCount * (water.points.get(factory.id)?.received ?? 0) / WATER.industrial;
+    factory.progress += workerCount * factoryPower(city, factory) * (water.points.get(factory.id)?.received ?? 0) / WATER.industrial;
     if (factory.progress + 1e-9 >= WORK_PER_GOOD) {
       factory.progress = Math.max(0, factory.progress - WORK_PER_GOOD);
       factory.stock += 1;
@@ -1373,7 +1397,8 @@ function endDay(city, day, residents) {
   const previous = simulation.days.at(-1);
   const fromStep = previous?.endStep ?? 0;
   const householdTax = residents.length * 15;
-  const roadCosts = Math.ceil(Object.values(city.roads).filter(road => !road.external).length / 10);
+  const roadCosts = roadMaintenance(city.roads);
+  const corridorCosts = ['canals', 'rails', 'metros'].reduce((sum, group) => sum + Math.ceil(Object.keys(city[group] ?? {}).length / 10), 0);
   const pipeCosts = Math.ceil(Object.keys(city.pipes).length / 10);
   const operating = new Map();
   for (const building of city.buildings) {
@@ -1381,24 +1406,27 @@ function endDay(city, day, residents) {
     operating.set(building.type, (operating.get(building.type) ?? 0) + MAINTENANCE[building.type]);
   }
   const transitCosts = getTransitMaintenance(city);
-  const maintenance = roadCosts + pipeCosts + transitCosts + [...operating.values()].reduce((sum, cost) => sum + cost, 0);
+  const maintenance = roadCosts + corridorCosts + pipeCosts + transitCosts + [...operating.values()].reduce((sum, cost) => sum + cost, 0);
   let businessTax = 0;
-  let construction = 0;
+  let construction = 0, materialCosts = 0, exportIncome = 0;
   for (const entry of city.ledger) {
     if (entry.step < fromStep || entry.step >= city.step) continue;
     if (entry.category === 'income' && (entry.label === '工业交付税' || entry.label === '销售税')) businessTax += entry.amount;
+    if (entry.label === '工业原料采购') materialCosts -= entry.amount;
+    if (entry.label === '工业品出口') exportIncome += entry.amount;
     if (entry.category === 'construction') construction -= entry.amount;
   }
   if (householdTax) recordTransaction(city, { category: 'income', label: '居住税', amount: householdTax, day });
   if (roadCosts) recordTransaction(city, { category: 'operating', label: '道路维护', amount: -roadCosts, day });
+  if (corridorCosts) recordTransaction(city, { category: 'operating', label: '水渠与轨道维护', amount: -corridorCosts, day });
   if (pipeCosts) recordTransaction(city, { category: 'operating', label: '管网维护', amount: -pipeCosts, day });
   if (transitCosts) recordTransaction(city, { category: 'operating', label: '公交线路维护', amount: -transitCosts, day });
   settleTrafficDay(city, day, roadCosts);
   for (const [type, cost] of operating) {
     recordTransaction(city, { category: 'operating', label: `${LABEL[type]}维护`, amount: -cost, day });
   }
-  const net = householdTax + businessTax - maintenance;
-  simulation.days.push({ day, endStep: city.step, construction, householdTax, businessTax, maintenance, net, balance: city.money });
+  const net = householdTax + businessTax + exportIncome - materialCosts - maintenance;
+  simulation.days.push({ day, endStep: city.step, construction, householdTax, businessTax, maintenance, ...(city.industry ? { exportIncome, materialCosts } : {}), net, balance: city.money });
   simulation.positiveDays = net > 0 ? simulation.positiveDays + 1 : 0;
   if (simulation.firstDeliveryStep !== null && simulation.positiveDays >= 3) simulation.milestoneStep ??= city.step;
   settleHouseholdRatings(city, residents, day, serviceBridge(city));
@@ -1431,9 +1459,9 @@ export function synchronizeCity(city) {
       truck.retiring = true;
       if (truck.trip?.kind !== 'delivery') truck.trip = null;
     }
-    if (!city.roads[key(truck.position)] && !truck.trip) {
-      truck.position = city.roads[key(truck.origin)] ? truck.origin : Object.values(city.roads)
-        .filter(road => !road.external)
+    if (!hasRoad(city.roads, truck.position) && !truck.trip) {
+      truck.position = hasRoad(city.roads, truck.origin) ? truck.origin : Object.values(city.roads)
+        .filter(road => !road.external && !road.deckOnly)
         .sort((a, b) => Math.abs(a.x - truck.origin.x) + Math.abs(a.y - truck.origin.y) -
           Math.abs(b.x - truck.origin.x) - Math.abs(b.y - truck.origin.y) || a.y - b.y || a.x - b.x)[0] ?? getOutsideEntry(city);
     }
@@ -1472,7 +1500,7 @@ export function synchronizeCity(city) {
   synchronizeRelocations(city, services);
   for (const mover of activeMovers(city)) {
     if (mover.bus) continue;
-    prepareMovement(city, mover.owner, Boolean(mover.truck));
+    prepareMovement(city, mover.owner, Boolean(mover.truck || mover.cargo));
     const trip = mover.owner.trip;
     if (trip.kind !== 'shop') continue;
     const { start } = period(city.step);
@@ -1501,8 +1529,8 @@ export function* advanceStepInSlices(city) {
   const clock = period(city.step);
   const { day, time } = clock;
   const closingResidents = time === 0 ? simulation.families.filter(family => family.state === 'resident') : null;
-  const existingResidentsArrived = moveTraffic(city);
-  const transitUpdates = advanceTransit(city);
+  const { arrivals: existingResidentsArrived, occupiedCrossings } = moveTraffic(city);
+  const transitUpdates = advanceTransit(city, occupiedCrossings);
   if (transitUpdates.length) {
     const members = new Map(simulation.families.filter((family) => family.state === 'resident')
       .flatMap((family) => family.members.map((member) => [member.id, { family, member }])));
@@ -1527,6 +1555,7 @@ export function* advanceStepInSlices(city) {
     endDay(city, day - 1, closingResidents);
     synchronizeRelocations(city, services);
   }
+  if (city.industry) advanceIndustry(city, recordTransaction);
   admitStudents(city, clock, services);
   admitTemporaryStudents(city, clock, services);
   releaseRecoveredRooms(city, services);
@@ -1571,6 +1600,45 @@ function stockSummary(city) {
     waitingGoods: simulation.orders.reduce((sum, order) => sum + order.remaining - order.reserved, 0),
     inTransitGoods: simulation.trucks.reduce((sum, truck) => sum + (truck.shipment?.quantity ?? 0), 0)
   };
+}
+
+export function educationOverview(city) {
+  const { day } = period(city.step);
+  const bridge = serviceBridge(city);
+  const schools = new Map(city.buildings.filter(item => item.type === 'school' && item.status === 'open')
+    .map(school => [school.id, {
+      school, seats: bridge.schoolSeats(school), enrolled: 0, temporary: 0, attended: 0,
+    }]));
+  const waiting = [];
+  let children = 0, attended = 0, upcoming = 0;
+  for (const family of city.simulation.families) {
+    if (family.state !== 'resident') continue;
+    for (const member of family.members) {
+      if (member.age < 6 || member.age > 17) continue;
+      children++;
+      if (member.schoolDay === day) attended++;
+      const permanent = schools.get(member.schoolId);
+      const temporary = member.temporarySchoolDay === day && schools.get(member.temporarySchoolId);
+      const entry = permanent || temporary;
+      if (permanent) permanent.enrolled++;
+      if (temporary && !permanent) temporary.temporary++;
+      if (entry && member.schoolDay === day) entry.attended++;
+      if (!permanent && member.schoolRequestedStep == null) upcoming++;
+      else if (!permanent) waiting.push({ member, home: bridge.building(family.buildingId), temporary: Boolean(temporary) });
+    }
+  }
+  const list = [...schools.values()];
+  const queue = waiting.map(({ member, home, temporary }) => {
+    const reachable = list.filter(({ school }) => bridge.route(home?.roadCell, school.roadCell));
+    let reason = '等待下一次招生';
+    if (temporary) reason = '今日获临时学位，仍候补正式席位';
+    else if (!list.length) reason = '城内尚无小学';
+    else if (!reachable.length) reason = '住址到学校没有通路';
+    else if (reachable.every(row => row.seats === 0)) reason = '可达学校缺少供水';
+    else if (reachable.every(row => row.seats <= row.enrolled)) reason = '可达学校学位已满';
+    return { id: member.id, home, reason, requested: member.schoolRequestedStep };
+  }).sort((a, b) => (a.requested ?? Infinity) - (b.requested ?? Infinity) || a.id.localeCompare(b.id, 'en', { numeric: true }));
+  return { children, attended, upcoming, schools: list, queue };
 }
 
 export function simulationDetails(city, x, y) {
@@ -1652,8 +1720,8 @@ export function simulationDetails(city, x, y) {
         const status = workplace ? `${workplace.address} ${work}` : { worker: '求职', child: '未成年', caregiver: '照护', retired: '退休' }[member.role];
         result.push(`居民 ${member.id}，${member.age} 岁，${status}`);
         if (member.age >= 6 && member.age <= 17) {
-          const school = topology(city).byId.get(member.schoolId);
-          result.push(school ? `${school.address}${member.schoolDay === day ? '，今日已到校' : member.trip?.waiting ? '，上学道路中断' : '，已获学位'}` : '小学候补，每日 07:00 受理');
+          const school = topology(city).byId.get(member.schoolId ?? (member.temporarySchoolDay === day ? member.temporarySchoolId : null));
+          result.push(school ? `${school.plaque?.text || school.address}${member.schoolId == null ? '（临时学位）' : ''}${member.schoolDay === day ? '，今日已到校' : member.trip?.waiting ? '，上学道路中断' : '，已获学位'}` : '小学候补，每日 07:00 受理');
         }
         if (member.parkDay === day) result.push('今日已完成游园');
       }
@@ -1663,6 +1731,7 @@ export function simulationDetails(city, x, y) {
     const truck = city.simulation.trucks.find(item => item.factoryId === building.id);
     const time = period(city.step).time;
     const active = time >= WORK_START.industrial && time < WORK_END.industrial;
+    if (city.industry) result.push(`工业供电 ${Math.round(factoryPower(city, building) * 100)}%`);
     result.push(`岗位 ${workers.length}/4，到岗 ${active ? workers.filter(member => member.shift?.status === 'atWork').length : 0}`);
     result.push(`厂库 ${building.stock}/16 件，生产进度 ${Math.floor(building.progress * 100 / WORK_PER_GOOD)}%`);
     if (truck) result.push(`货车载货 ${truck.shipment?.quantity ?? 0} 件${truck.trip?.waiting ? '，等待道路恢复' : truck.trip ? '，在途中' : truck.shipment ? '，载货待命' : '，已归队'}`);
@@ -1730,8 +1799,7 @@ export function citySummary(city) {
   } else if (factories.length && !city.zones.some(zone => zone.type === 'commercial') &&
     !city.buildings.some(building => building.type === 'commercial')) {
     hint = '首厂已完工。在通水道路旁划商业用地，商店营业后才会下单。';
-    const shopSite = city.roads[cellKey(34, 25)];
-    focus = shopSite ? { x: 34, y: 26 } : factories[0].entrance;
+    focus = factories[0].entrance;
   } else if (factories.length) {
     hint = '工厂 08:00 至 16:00 生产，成品入库后货车按商店订单装运。';
     focus = factories[0].entrance;
@@ -1746,7 +1814,7 @@ export function citySummary(city) {
     focus = city.zones.find(zone => zone.type === 'residential')?.entrance ?? focus;
   } else if (Object.values(city.roads).some(road => !road.external)) {
     hint = '将沿街管道接到湖岸泵站，保证维护门可通往城外。';
-    focus = city.buildings.find(building => building.type === 'pump')?.entrance ?? { x: 42, y: 24 };
+    focus = city.buildings.find(building => building.type === 'pump')?.entrance ?? getOutsideEntry(city);
   }
   const ledger = [
     `已入城 ${residents.length} 户，城外候选 ${candidates.length} 户，住房预留 ${reserved.length} 户`,
@@ -1754,6 +1822,7 @@ export function citySummary(city) {
     `累计生产 ${simulation.totals.produced} 件，交付 ${simulation.totals.delivered} 件，出售 ${simulation.totals.sold} 件`
   ];
   if (latest) {
+    if (latest.exportIncome || latest.materialCosts) ledger.push(`工业品出口 ${latest.exportIncome} 元，原料采购 ${latest.materialCosts} 元`);
     ledger.push(`第 ${latest.day} 天建设支出 ${latest.construction} 元，居住税 ${latest.householdTax} 元，经营税 ${latest.businessTax} 元`,
       `运营支出 ${latest.maintenance} 元，运营净额 ${latest.net} 元，结余 ${latest.balance} 元`);
   } else {

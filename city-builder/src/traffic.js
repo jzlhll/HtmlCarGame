@@ -1,3 +1,4 @@
+import { roadKey } from './infrastructure.js';
 import { cellKey, isMapCell } from './terrain.js';
 import { getRoadNeighbors, getRoadRoute, getTimedRoadRoute } from './world-networks.js';
 
@@ -24,7 +25,7 @@ function restrictionGroups(city) {
     for (let i = 0; i < queue.length; i += 1) {
       for (const next of getRoadNeighbors(city.roads, queue[i], city.mapId)) {
         const key = cellKey(next.x, next.y);
-        if (groups.has(key) || !city.roads[key].restricted) continue;
+        if (next.deck || groups.has(key) || !city.roads[key].restricted) continue;
         groups.set(key, first);
         queue.push(next);
       }
@@ -35,7 +36,7 @@ function restrictionGroups(city) {
 }
 
 function delayKey(from, to) {
-  return `${cellKey(from.x, from.y)}/${cellKey(to.x, to.y)}`;
+  return `${roadKey(from)}/${roadKey(to)}`;
 }
 
 function trafficForecast(city) {
@@ -56,8 +57,9 @@ function trafficForecast(city) {
     delays.set(edge, Math.max(delays.get(edge) ?? 0, elapsed));
   };
   for (const truck of city.simulation?.trucks ?? []) addWaiting(truck);
+  for (const cargo of city.industry?.shipments ?? []) addWaiting(cargo);
   for (const hearse of city.services?.hearses ?? []) addWaiting(hearse);
-  for (const line of city.transit?.lines ?? []) for (const bus of line.vehicles) addWaiting(bus);
+  for (const line of city.transit?.lines ?? []) for (const bus of line.vehicles) if (bus.trip?.mode === 'bus') addWaiting(bus);
   for (const family of city.simulation?.families ?? []) {
     if (family.car?.memberId) addWaiting(family.members.find(({ id }) => id === family.car.memberId));
   }
@@ -70,7 +72,7 @@ function trafficForecast(city) {
 function allowedForFreight(city, start, end) {
   const groups = restrictionGroups(city);
   if (!groups.size) return null;
-  const localGroups = new Set([undefined, groups.get(cellKey(start.x, start.y)), groups.get(cellKey(end.x, end.y))]);
+  const localGroups = new Set([undefined, groups.get(roadKey(start)), groups.get(roadKey(end))]);
   // 进入同一限货路段内的装卸点和从该路段驶出都保留通行。
   return (_, key) => localGroups.has(groups.get(key));
 }
@@ -107,7 +109,7 @@ export function freightNeedsDetour(city, remaining) {
   const start = remaining[0];
   const end = remaining.at(-1);
   const accepts = allowedForFreight(city, start, end);
-  return Boolean(accepts && remaining.some((point) => !accepts(point, cellKey(point.x, point.y)))
+  return Boolean(accepts && remaining.some(point => !accepts(point, roadKey(point)))
     && !getFreightRoute(city, start, end).forced);
 }
 
@@ -143,7 +145,7 @@ export function getFreightRestrictionImpact(city, cells) {
       }
     }
   }
-  const trucks = (city.simulation?.trucks ?? []).filter((truck) => truck.trip?.target
+  const trucks = [...(city.simulation?.trucks ?? []), ...(city.industry?.shipments ?? [])].filter((truck) => truck.trip?.target
     && getFreightRoute(city, truck.position, truck.trip.target).forced).map(({ id }) => id);
   return { forced, trucks };
 }
@@ -195,7 +197,7 @@ export function markRoadChange(city, cells, operation, retire = false) {
     const key = cellKey(cell.x, cell.y);
     delete city.traffic.roads[key];
     for (const edge of Object.keys(city.traffic.delays ?? {})) {
-      if (edge.startsWith(`${key}/`) || edge.endsWith(`/${key}`)) delete city.traffic.delays[edge];
+      if (edge.split('/').some(part => part.replace('@', '') === key)) delete city.traffic.delays[edge];
     }
   }
 }
@@ -247,8 +249,10 @@ export function recordRoadNoise(city, point, restDay, familyIds) {
   for (const id of familyIds) if (!households.includes(id)) households.push(id);
 }
 
-export function registerLineTraffic(city, lineId) {
-  createRecord(city, 'line', lineId).today.maintenance = 10;
+export function registerLineTraffic(city, lineId, mode) {
+  const record = createRecord(city, 'line', lineId);
+  record.mode = mode;
+  record.today.maintenance = 10;
 }
 
 export function markLineChange(city, lineId, operation, retire = false) {
@@ -334,7 +338,7 @@ export function validateTraffic(city) {
   }
   for (const [edge, sample] of Object.entries(city.traffic.delays ?? {})) {
     const [from, to] = edge.split('/');
-    if (!city.roads[from] || !city.roads[to] || !Number.isSafeInteger(sample?.wait) || sample.wait < 1 || sample.wait > DELAY_WINDOW
+    if (!city.roads[from.replace('@', '')] || !city.roads[to.replace('@', '')] || !Number.isSafeInteger(sample?.wait) || sample.wait < 1 || sample.wait > DELAY_WINDOW
       || !Number.isSafeInteger(sample.step) || sample.step < 0 || sample.step > city.step) return false;
   }
   return Object.values(records).every((record) => record?.today && Array.isArray(record.days) && record.days.length <= 7

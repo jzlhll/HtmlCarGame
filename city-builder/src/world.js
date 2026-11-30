@@ -1,3 +1,6 @@
+import { CORRIDORS, deckHeight, freshIntake, groundRoad, isBridge, signalColor, spanCells, wetCanals } from './infrastructure.js';
+import { interruptedLines } from './transit-routes.js';
+import { getRoadNeighbors } from './world-networks.js';
 import {
   adjacentCells, cellKey, cornerHeight, DIRECTIONS, getOutsideEntry, isMapCell, MAX_ROAD_SLOPE, roadSlope, terrainAt,
 } from './terrain.js';
@@ -9,7 +12,11 @@ import { getFreightRestrictionImpact, markRoadChange, markRoadConstruction } fro
 export { cellKey, cornerHeight, getOutsideEntry, MAP_SIZE, OUTSIDE_ENTRY, terrainAt } from './terrain.js';
 export { getRoadConnections, getRoadRoute, getWaterConnection, getWaterNetworks, isBuildingConnected } from './world-networks.js';
 
+import { PLANTS, openIndustry, plantDetails } from './industry.js';
+import { STREET_ITEMS, TREE_NAMES, streetName, validPlaque } from './streetscape.js';
+
 const BUILDING_TYPES = {
+  ...PLANTS,
   residential: { name: '联排住宅', zoneName: '住宅用地', size: 2, relief: 1, subsidy: 400, partnerFee: 100, maintenance: 0 },
   commercial: { name: '街角商店', zoneName: '商业用地', size: 2, relief: 1, subsidy: 600, partnerFee: 120, maintenance: 8 },
   industrial: { name: '日用品工厂', zoneName: '工业用地', size: 3, relief: 2, subsidy: 1500, partnerFee: 300, maintenance: 12 },
@@ -19,8 +26,12 @@ const BUILDING_TYPES = {
   funeral: { name: '殡仪服务站', size: 3, depth: 2, relief: 1, price: 900, maintenance: 8 },
   treatment: { name: '污水处理站', size: 2, relief: 1, price: 900, maintenance: 8 },
 };
+export function buildingTypeName(type) {
+  return BUILDING_TYPES[type].name;
+}
+
 const LINE_TYPES = {
-  road: { label: '道路', collection: 'roads', price: 60 },
+  ...CORRIDORS,
   pipe: { label: '管道', collection: 'pipes', price: 20 },
 };
 
@@ -44,6 +55,8 @@ export function createCity({ seed = 1, mapId = 'opening' } = {}) {
     nextId: 1,
     roads,
     pipes: {},
+    canals: {}, rails: {}, metros: {},
+    scenery: {},
     zones: [],
     zoneBatches: {},
     buildings: [],
@@ -131,30 +144,96 @@ function roadConnectionSlopes(roads, newCells, mapId) {
   const connections = [];
   for (const cell of newCells) {
     for (const other of adjacentCells(cell)) {
-      if (roads[cellKey(other.x, other.y)]) connections.push({ cell, slope: roadSlope(cell, other, mapId) });
+      if (groundRoad(roads[cellKey(other.x, other.y)])) connections.push({ cell, slope: roadSlope(cell, other, mapId) });
     }
   }
   return connections;
 }
 
-function previewLine(city, { tool, start, axis }, end) {
-  const { label, collection, price } = LINE_TYPES[tool];
-  const existing = city[collection];
-  const cells = routeCells(start, end, axis);
-  const newCells = cells.filter(({ x, y }) => !existing[cellKey(x, y)]);
-  const conflicts = [];
+export function roadMaintenance(roads) {
+  return Math.ceil(Object.values(roads).filter(road => !road.external).length / 10);
+}
+
+function linePlan(city, tool, existing, cells, newCells, conflicts, cost, maxSlope = 0) {
+  const managed = Object.values(existing).filter(cell => !cell.external).length;
+  const added = newCells.filter(p => !existing[cellKey(p.x, p.y)]).length;
+  const maintenanceDelta = Math.ceil((managed + added) / 10) - Math.ceil(managed / 10);
+  const reason = conflicts[0]?.reason ?? (cost > 0 && city.money < cost ? `余额不足，${LINE_TYPES[tool].label}需要 ${cost} 元` : '');
+  return plan(!reason, reason, cells, { cost, maxSlope, conflicts, newCells, maintenanceDelta, lineKind: tool });
+}
+
+function previewBridge(city, tool, cells) {
+  const start = cells[0], end = cells.at(-1);
+  if (start.x !== end.x && start.y !== end.y || cells.length < 7) return plan(false, '高架需要至少 96 米的直线，两端各预留 48 米引坡', cells);
+  const ends = [start, end].map(p => terrainAt(p.x, p.y, city.mapId));
+  if (ends.some(tile => tile.type !== 'land')) return plan(false, '两端桥台需要落在陆地上', cells);
+  const height = Math.max(ends[0].height, ends[1].height) + 4.8;
+  const rise = height - Math.min(ends[0].height, ends[1].height);
+  if (rise > 5.76) return plan(false, '两端高差过大，引坡会超过 12%', cells);
+  const span = { kind: tool, axis: start.x === end.x ? 'y' : 'x', x: Math.min(start.x, end.x), y: Math.min(start.y, end.y), length: cells.length - 1, height };
   const { zonesAt, buildingsAt } = getOccupation(city);
+  const conflicts = [], newCells = [];
+  for (const [i, cell] of cells.entries()) {
+    const key = cellKey(cell.x, cell.y), road = city.roads[key];
+    const side = Math.min(i, cells.length - 1 - i);
+    const base = ends[i < cells.length / 2 ? 0 : 1].height;
+    const clearance = base + (height - base) * Math.min(side / 3, 1) - terrainAt(cell.x, cell.y, city.mapId).height;
+    const overTraffic = groundRoad(road) || city.rails?.[key];
+    let reason;
+    if (road?.span || zonesAt.has(key) || buildingsAt.has(key) || city.scenery?.[key]) reason = '桥位已有高架、建筑或街景';
+    else if (!side && city.canals?.[key]) reason = '桥台不能占用水渠';
+    else if (side > 0 && clearance < (overTraffic ? 4.4 : 0.1)) reason = '桥下净空不足，请把交叉点移到桥身中段或改选桥位';
+    if (reason) conflicts.push(conflict(cell, reason));
+    newCells.push({ ...cell, span: { ...span, end: side === 0 } });
+  }
+  return linePlan(city, tool, city.roads, cells, newCells, conflicts, cells.length * CORRIDORS[tool].price, Math.round(rise / 48 * 1000) / 10);
+}
+
+function previewLine(city, { tool, start, axis }, end) {
+  const { collection, price } = LINE_TYPES[tool];
+  const cells = routeCells(start, end, axis);
+  if (isBridge(tool)) return previewBridge(city, tool, cells);
+  const existing = city[collection];
+  const street = collection === 'roads';
+  const conflicts = [], newCells = [];
+  const { zonesAt, buildingsAt } = getOccupation(city);
+  let cost = 0;
   for (const cell of cells) {
-    const key = cellKey(cell.x, cell.y);
-    const blocked = terrainConflict(city, cell);
-    if (blocked) conflicts.push(blocked);
-    else if (tool === 'road' && (zonesAt.has(key) || buildingsAt.has(key))) {
-      conflicts.push(conflict(cell, '已有建筑或分区，须先拆除'));
+    const k = cellKey(cell.x, cell.y), old = existing[k], road = city.roads[k];
+    const tile = terrainAt(cell.x, cell.y, city.mapId);
+    const lot = zonesAt.has(k) || buildingsAt.has(k) || city.scenery?.[k];
+    let reason;
+    if (tool !== 'metro' && tile.type !== 'land') reason = '请选择陆地格';
+    else if (tool !== 'pipe' && tool !== 'metro' && lot) reason = '已有建筑、分区或街景，须先拆除';
+    else if ((street || tool === 'rail') && city.canals[k]) reason = '水渠需要用高架跨越';
+    else if ((street || tool === 'rail') && road?.span && !road.span.end && deckHeight(city, cell) - tile.height < 4.4) reason = '引坡下净空不足';
+    else if (tool === 'canal' && (groundRoad(road) || city.rails[k])) reason = '水渠不能穿越地面道路或铁路';
+    else if (tool === 'canal' && tile.height <= 3) reason = '渠岸低于淡水湖面，请选较高的陆地';
+    else if (tool === 'canal' && tile.height > 5) reason = '地势过高，无法开挖与湖面相通的浅渠';
+    if (reason) conflicts.push(conflict(cell, reason));
+    const upgrade = tool === 'avenue' && groundRoad(old) && old.kind !== 'avenue' && !old.external;
+    if ((street ? !groundRoad(old) : !old) || upgrade) {
+      const paid = upgrade ? price - CORRIDORS.road.price : price;
+      cost += paid;
+      newCells.push({ ...cell, paid: (old?.paid ?? 0) + paid });
     }
   }
-
+  if (street || tool === 'rail') {
+    // 平交道口允许两种线路在一格相交，连续两格共线会占用同一行车空间。
+    const built = new Set(cells.map(p => cellKey(p.x, p.y)));
+    const sharesRoad = p => {
+      const k = cellKey(p.x, p.y);
+      return (groundRoad(city.roads[k]) || street && built.has(k)) && (city.rails?.[k] || tool === 'rail' && built.has(k));
+    };
+    for (const p of cells) {
+      if (sharesRoad(p) && adjacentCells(p).some(sharesRoad)) conflicts.push(conflict(p, '铁路与地面道路只能在单格平交，请分开铺设或用高架跨越'));
+      if (tool === 'rail' && adjacentCells(p).some(q => (built.has(cellKey(q.x, q.y)) || city.rails?.[cellKey(q.x, q.y)]) && roadSlope(p, q, city.mapId) > 6)) {
+        conflicts.push(conflict(p, '地面铁路纵坡不能超过 6%'));
+      }
+    }
+  }
   let maxSlope = 0;
-  if (tool === 'road') {
+  if (street) {
     for (let i = 1; i < cells.length; i += 1) {
       const slope = roadSlope(cells[i - 1], cells[i], city.mapId);
       maxSlope = Math.max(slope, maxSlope);
@@ -171,15 +250,17 @@ function previewLine(city, { tool, start, axis }, end) {
     }
   }
 
-  const cost = newCells.length * price;
-  const paidCells = Object.values(existing).filter((cell) => !cell.external).length;
-  const maintenanceDelta = Math.ceil((paidCells + newCells.length) / 10) - Math.ceil(paidCells / 10);
-  const balanceError = cost > 0 && city.money < cost ? `余额不足，${label}需要 ${cost} 元` : '';
-  const reason = conflicts[0]?.reason ?? balanceError;
-  const result = plan(!reason, reason, cells, { cost, maxSlope, conflicts, newCells, maintenanceDelta });
-  if (tool === 'road' && result.ok) {
+  const result = linePlan(city, tool, existing, cells, newCells, conflicts, cost, maxSlope);
+  if (tool === 'canal' && result.ok) {
     const projected = { ...existing };
-    for (const cell of newCells) projected[cellKey(cell.x, cell.y)] = cell;
+    for (const c of newCells) projected[cellKey(c.x, c.y)] = c;
+    const after = { ...city, canals: projected };
+    result.watered = wetCanals(after).has(cellKey(start.x, start.y));
+    if (newCells.length && city.buildings.length) result.impacts = demolitionImpacts(city, after);
+  }
+  if (street && result.ok) {
+    const projected = { ...existing };
+    for (const cell of newCells) projected[cellKey(cell.x, cell.y)] = { ...existing[cellKey(cell.x, cell.y)], ...cell, deckOnly: false };
     const connected = getRoadConnections({ roads: projected, mapId: city.mapId });
     result.connected = cells.every(({ x, y }) => connected.has(cellKey(x, y)));
     result.gaps = roadGaps(projected, cells, city.mapId);
@@ -219,8 +300,8 @@ function siteConflicts(city, cells, maxRelief) {
     const key = cellKey(x, y);
     const blocked = terrainConflict(city, cell);
     if (blocked) conflicts.push(blocked);
-    else if (city.roads[key] || zonesAt.has(key) || buildingsAt.has(key)) {
-      conflicts.push(conflict(cell, '已有道路、分区或建筑'));
+    else if (city.canals?.[key] || city.rails?.[key] || city.roads[key] || zonesAt.has(key) || buildingsAt.has(key) || city.scenery?.[key]) {
+      conflicts.push(conflict(cell, '已有道路、铁路、水渠、分区、建筑或街景'));
     }
     for (const corner of [cornerHeight(x, y, city.mapId), cornerHeight(x + 1, y, city.mapId),
       cornerHeight(x, y + 1, city.mapId), cornerHeight(x + 1, y + 1, city.mapId)]) {
@@ -293,14 +374,14 @@ function previewPump(city, { start, direction, entranceOffset }) {
   const conflicts = siteConflicts(city, cells, relief);
   const waterside = DIRECTIONS[direction].opposite;
   const intakeCells = frontage(footprint, waterside).map((cell) => outsideDoor(cell, waterside));
-  const intake = intakeCells.find((cell) => terrainAt(cell.x, cell.y, city.mapId)?.type === 'lake');
+  const intake = intakeCells.find(cell => freshIntake(city, cell));
   if (!intake) {
     const sea = intakeCells.find((cell) => terrainAt(cell.x, cell.y, city.mapId)?.type === 'sea');
-    const reason = sea ? '此处为海水，请将进水口朝向淡水湖' : '泵站进水口必须紧邻淡水湖';
+    const reason = sea ? '此处为海水，请将进水口朝向淡水湖' : '泵站进水口必须紧邻淡水湖或已通水的引水渠';
     conflicts.push(conflict(sea ?? intakeCells[0], reason));
   }
   const door = getFrontage(city, footprint, direction, entranceOffset);
-  if (!city.roads[cellKey(door.roadCell.x, door.roadCell.y)]) {
+  if (!groundRoad(city.roads[cellKey(door.roadCell.x, door.roadCell.y)])) {
     conflicts.push(conflict(door.roadCell, '泵站维护入口需要相邻道路'));
   }
 
@@ -319,10 +400,16 @@ function previewFacility(city, { tool, start, direction, entranceOffset }) {
   const conflicts = siteConflicts(city, cells, relief);
   const door = getFrontage(city, footprint, direction, entranceOffset);
   if (!isMapCell(door.roadCell.x, door.roadCell.y)) conflicts.push(conflict(door.roadCell, '设施入口超出城市边界'));
-  else if (!city.roads[cellKey(door.roadCell.x, door.roadCell.y)]) {
+  else if (!groundRoad(city.roads[cellKey(door.roadCell.x, door.roadCell.y)])) {
     conflicts.push(conflict(door.roadCell, '公共设施的入口需要相邻道路'));
   }
   const building = { type: tool, ...footprint, direction, ...door };
+  if (tool === 'hydro') {
+    const back = DIRECTIONS[direction].opposite;
+    const shore = frontage(footprint, back).map(cell => outsideDoor(cell, back));
+    building.intake = shore.find(cell => terrainAt(cell.x, cell.y, city.mapId)?.type === 'lake');
+    if (!building.intake) conflicts.push(conflict(shore[0], '水轮机背面须紧贴淡水湖岸'));
+  }
   const reason = conflicts[0]?.reason ?? (city.money < price ? `余额不足，${name}需要 ${price} 元` : '');
   return plan(!reason, reason, cells, { cost: price, conflicts, building, maintenanceDelta: maintenance });
 }
@@ -340,10 +427,12 @@ function demolitionImpacts(city, projected) {
   const afterWater = getWaterNetworks(projected);
   for (const building of projected.buildings) {
     if (isBuildingConnected(city, building) && !isBuildingConnected(projected, building)) lostRoad.push(building);
-    if (!['pump', 'park', 'treatment'].includes(building.type) && getWaterConnection(city, building.entrance, beforeWater)?.capacity
+    if (!building.plant && !['pump', 'park', 'treatment'].includes(building.type) && getWaterConnection(city, building.entrance, beforeWater)?.capacity
       && !getWaterConnection(projected, building.entrance, afterWater)?.capacity) lostWater.push(building);
   }
-  return { lostRoad, lostWater };
+  const dryPumps = city.canals === projected.canals ? [] : projected.buildings.filter(b =>
+    b.type === 'pump' && freshIntake(city, b.intake) && !freshIntake(projected, b.intake));
+  return { lostRoad, lostWater, dryPumps, interruptedLines: interruptedLines(city, projected) };
 }
 
 function pickupRestriction(city, building) {
@@ -358,12 +447,23 @@ function pickupRestriction(city, building) {
   return '';
 }
 
-function previewDemolition(city, { start, underground }, end) {
-  const candidateCells = underground || city.roads[cellKey(start.x, start.y)] ? routeCells(start, end, 'x') : [start];
+export function demolitionLayers(city, point, underground) {
+  const k = cellKey(point.x, point.y);
+  return (underground ? [['pipes', '自来水管'], ['metros', '地铁隧道']] :
+    [['bridge', '整座高架'], ['roads', '地面道路'], ['rails', '地面铁路'], ['canals', '引水渠']])
+    .filter(([id]) => id === 'bridge' ? city.roads[k]?.span : id === 'roads' ? groundRoad(city.roads[k]) : city[id]?.[k]);
+}
+function previewDemolition(city, { start, underground, targetLayer }, end) {
+  const candidateCells = routeCells(start, end, 'x');
   const key = cellKey(start.x, start.y);
   const { zonesAt, buildingsAt } = getOccupation(city);
   const building = underground ? undefined : buildingsAt.get(key);
   const zone = underground ? undefined : zonesAt.get(key);
+  const scenery = !underground && city.scenery?.[key];
+  if (scenery) {
+    const refund = Math.floor(STREET_ITEMS[scenery.type].price / 2);
+    return plan(true, '', [start], { collection: 'scenery', refund, cost: -refund });
+  }
   if (building || zone) {
     const cells = building ? rectangleCells(building.x, building.y, building.width, building.height) : zone.cells;
     const restriction = building ? pickupRestriction(city, building) : '';
@@ -379,30 +479,52 @@ function previewDemolition(city, { start, underground }, end) {
       zone,
       impacts: { ...demolitionImpacts(city, projected), residents },
       requiresOccupiedConfirmation: residents > 0,
+      removedCargo: building?.plant ? Object.values(building.plant.stock).reduce((a, b) => a + b, 0) +
+        city.industry.shipments.filter(t => t.from === building.id || t.to === building.id).reduce((a, t) => a + t.quantity, 0) : 0,
       maintenanceDelta: building ? -BUILDING_TYPES[building.type].maintenance : 0,
     });
   }
 
-  const collection = underground ? 'pipes' : 'roads';
+  const available = demolitionLayers(city, start, underground);
+  const collection = available.find(([id]) => id === targetLayer)?.[0] ?? available[0]?.[0] ?? (underground ? 'pipes' : 'roads');
+  if (collection === 'bridge') {
+    const span = city.roads[key].span;
+    const cells = spanCells(span);
+    const refund = cells.length * Math.floor(CORRIDORS[span.kind].price / 2);
+    const roads = { ...city.roads };
+    for (const p of cells) {
+      const k = cellKey(p.x, p.y), old = roads[k];
+      if (old.deckOnly || old.span.builtApproach && !old.paid) delete roads[k];
+      else { roads[k] = { ...old }; delete roads[k].span; }
+    }
+    return plan(true, '', cells, { collection, roads, refund, cost: -refund, impacts: demolitionImpacts(city, { ...city, roads }),
+      maintenanceDelta: roadMaintenance(roads) - roadMaintenance(city.roads) });
+  }
   const existing = city[collection];
   const conflicts = [];
   const removed = [];
   for (const cell of candidateCells) {
     const item = existing[cellKey(cell.x, cell.y)];
     if (item?.external) conflicts.push(conflict(cell, '城外公路由外部维护，不能拆除'));
-    else if (item) removed.push(item);
+    else if (collection === 'roads' && item?.span?.end) conflicts.push(conflict(cell, '请先拆除连接此桥台的高架'));
+    else if (item && (collection !== 'roads' || groundRoad(item))) removed.push(item);
   }
-  const projected = { ...city, [collection]: withoutCells(existing, removed) };
+  const remaining = withoutCells(existing, removed);
+  if (collection === 'roads') for (const r of removed) {
+    if (r.span) remaining[cellKey(r.x, r.y)] = { ...r, paid: 0, deckOnly: true, restricted: false, signal: false };
+  }
+  const projected = { ...city, [collection]: remaining };
   const refund = removed.reduce((total, cell) => total + Math.floor(cell.paid / 2), 0);
   const lineCells = Object.values(existing).filter((cell) => !cell.external).length;
-  const maintenanceDelta = Math.ceil((lineCells - removed.length) / 10) - Math.ceil(lineCells / 10);
+  const maintenanceDelta = collection === 'roads' ? roadMaintenance(remaining) - roadMaintenance(existing)
+    : Math.ceil((lineCells - removed.length) / 10) - Math.ceil(lineCells / 10);
   const ok = removed.length > 0 && conflicts.length === 0;
   const reason = conflicts[0]?.reason ?? (ok ? '' : underground ? '这里没有管道' : '这里没有可拆除的道路、分区或建筑');
   return plan(ok, reason, ok ? removed.map(({ x, y }) => ({ x, y })) : candidateCells, {
     cost: -refund,
     refund,
     conflicts,
-    collection,
+    collection, remaining,
     impacts: { ...demolitionImpacts(city, projected), residents: 0 },
     maintenanceDelta,
   });
@@ -451,7 +573,7 @@ function previewRestriction(city, { start, axis, enabled }, end) {
   for (const cell of cells) {
     const key = cellKey(cell.x, cell.y);
     const road = roads[key];
-    if (!road || road.external) conflicts.push(conflict(cell, '只能更改本城已有道路的货车规则'));
+    if (!groundRoad(road) || road.external) conflicts.push(conflict(cell, '只能更改本城已有道路的货车规则'));
     else if (Boolean(road.restricted) !== enabled) {
       changedCells.push(cell);
       roads[key] = { ...road, restricted: enabled };
@@ -471,7 +593,30 @@ export function previewBuild(city, cmd = {}) {
       return plan(false, '超出城市边界', [cell], { conflicts: [conflict(cell, '超出城市边界')] });
     }
   }
+  if (Object.hasOwn(STREET_ITEMS, tool)) {
+    const cost = STREET_ITEMS[tool].price;
+    const conflicts = siteConflicts(city, [start], 2);
+    const item = { ...start, type: tool };
+    let reason = conflicts[0]?.reason;
+    if (tool === 'tree') {
+      item.species = cmd.species ?? 'broadleaf';
+      if (!Object.hasOwn(TREE_NAMES, item.species)) reason = '请选择树种';
+    } else {
+      item.direction = cmd.direction ?? 'south';
+      item.plaque = cmd.plaque ?? { text: '', color: 'green' };
+      if (!Object.hasOwn(DIRECTIONS, item.direction) || !validPlaque(item.plaque)) reason = '牌面限单行十二个字符，请检查文字和朝向';
+    }
+    if (tool === 'landmark' && Object.values(city.scenery ?? {}).some(other => other.type === tool)) reason = '城中已有灯塔，可定位或拆除后另选地址';
+    if (city.money < cost) reason = '市政余额不足';
+    return plan(!reason, reason ?? '', [start], { cost, conflicts, scenery: item });
+  }
   if (Object.hasOwn(LINE_TYPES, tool)) return previewLine(city, cmd, end);
+  if (tool === 'signal') {
+    const road = city.roads[cellKey(start.x, start.y)];
+    const degree = groundRoad(road) ? getRoadNeighbors(city.roads, start, city.mapId).length : 0;
+    if (degree < 3) return plan(false, '信号灯需要设在丁字或十字路口', [start]);
+    return plan(true, '', [start], { enabled: !(road.signal ?? degree >= 4) });
+  }
   if (tool === 'demolish') return previewDemolition(city, cmd, end);
   if (tool === 'rescue') return previewRescue(city, cmd);
   if (tool === 'restriction') return previewRestriction(city, cmd, end);
@@ -504,6 +649,36 @@ function addressFor(city, { roadCell, direction }) {
 export function canFundZone(city, zone) {
   const batch = city.zoneBatches[zone.batchId];
   return Boolean(!batch || batch.limit === null || batch.started < batch.limit);
+}
+
+// 只在玩家请求向导选址时搜索，沿已连通的街道尝试各个门位。
+export function findGuideSite(city, tool) {
+  const size = BUILDING_TYPES[tool].size;
+  const connected = getRoadConnections(city);
+  const hasPump = city.buildings.some(building => building.type === 'pump');
+  let drySite = null;
+  for (const road of Object.values(city.roads)) {
+    if (road.external || !connected.has(cellKey(road.x, road.y))) continue;
+    for (const [direction, delta] of Object.entries(DIRECTIONS)) {
+      for (let entranceOffset = 0; entranceOffset < size; entranceOffset++) {
+        const start = { x: road.x - delta.x, y: road.y - delta.y };
+        if (delta.x === 0) start.x -= entranceOffset;
+        if (delta.y === 0) start.y -= entranceOffset;
+        if (direction === 'east') start.x -= size - 1;
+        if (direction === 'south') start.y -= size - 1;
+        const command = { tool, start, direction, entranceOffset };
+        const plan = previewBuild(city, command);
+        if (!plan.ok) continue;
+        if (tool === 'pump') return { command };
+        const lot = plan.lots[0];
+        if (!lot?.complete || !plan.roadLots) continue;
+        if (getWaterConnection(city, lot.entrance)?.capacity) return { command };
+        drySite ??= { command, needsPipe: true };
+        if (!hasPump) return drySite;
+      }
+    }
+  }
+  return drySite;
 }
 
 export function getZoneSubsidy(city, type) {
@@ -550,11 +725,22 @@ export function applyBuild(city, cmd) {
     const { collection, price, label } = LINE_TYPES[tool];
     if (!result.newCells.length) return result;
     const addition = { ...city[collection] };
-    for (const cell of result.newCells) addition[cellKey(cell.x, cell.y)] = { ...cell, paid: price };
+    for (const cell of result.newCells) {
+      const k = cellKey(cell.x, cell.y), old = addition[k];
+      if (isBridge(tool)) {
+        addition[k] = { ...old, ...cell, paid: old?.paid ?? 0, deckOnly: !groundRoad(old) && !cell.span.end };
+        addition[k].span.builtApproach = cell.span.end && !groundRoad(old);
+      } else if (collection === 'roads') {
+        addition[k] = { ...old, ...cell, kind: tool, deckOnly: false };
+      } else addition[k] = { ...cell, paid: price };
+    }
     const cityBefore = city[collection];
     city[collection] = addition;
-    if (tool === 'road') markRoadConstruction(city, { ...city, roads: cityBefore }, result.newCells);
+    if (collection === 'roads') markRoadConstruction(city, { ...city, roads: cityBefore }, result.newCells);
     recordTransaction(city, { category: 'construction', label: `铺设${label}`, amount: -result.cost });
+  } else if (tool === 'signal') {
+    const k = cellKey(cmd.start.x, cmd.start.y);
+    city.roads = { ...city.roads, [k]: { ...city.roads[k], signal: result.enabled } };
   } else if (tool === 'restriction') {
     if (!result.changedCells.length) return result;
     city.roads = result.roads;
@@ -570,9 +756,14 @@ export function applyBuild(city, cmd) {
     city.rescue.grant = { step: city.step, mode, nominalCost, cells: newCells };
     city.rescue.lostRoad = [];
     city.rescue.lostWater = [];
+  } else if (result.scenery) {
+    const item = result.scenery;
+    city.scenery = { ...city.scenery, [cellKey(item.x, item.y)]: item };
+    recordTransaction(city, { category: 'construction', label: STREET_ITEMS[tool].label, amount: -result.cost });
   } else if (result.building && tool !== 'demolish') {
     const building = { ...result.building, id: city.nextId++, status: 'open', zoneId: null, paid: result.cost };
     building.address = addressFor(city, building);
+    if (Object.hasOwn(PLANTS, tool)) openIndustry(city, building);
     city.buildings = [...city.buildings, building];
     recordTransaction(city, { category: 'construction', label: `建造${BUILDING_TYPES[tool].name}`, amount: -result.cost });
     result.building = building;
@@ -580,11 +771,21 @@ export function applyBuild(city, cmd) {
     if (result.requiresOccupiedConfirmation && cmd.confirmOccupied !== true) {
       return { ...result, ok: false, reason: `请再次确认拆除，${result.impacts.residents} 人将迁离` };
     }
-    if (result.collection === 'roads') markRoadChange(city, result.cells, '拆除道路', true);
-    if (result.collection) city[result.collection] = withoutCells(city[result.collection], result.cells);
+    if (result.collection === 'roads') {
+      const retained = result.cells.filter(p => result.remaining[cellKey(p.x, p.y)]);
+      const removed = result.cells.filter(p => !result.remaining[cellKey(p.x, p.y)]);
+      markRoadChange(city, retained, '拆除桥下道路');
+      markRoadChange(city, removed, '拆除道路', true);
+    }
+    if (result.collection === 'bridge') {
+      const retired = result.cells.filter(p => !result.roads[cellKey(p.x, p.y)]);
+      markRoadChange(city, retired, '拆除高架', true);
+      city.roads = result.roads;
+    } else if (result.collection) city[result.collection] = result.remaining ?? withoutCells(city[result.collection], result.cells);
     if (result.building) {
       city.buildings = city.buildings.filter((building) => building !== result.building);
       city.removedBuildings.push(result.building);
+      if (result.building.plant) city.industry.shipments = city.industry.shipments.filter(t => t.from !== result.building.id && t.to !== result.building.id);
     }
     if (result.zone) city.zones = city.zones.filter((zone) => zone !== result.zone);
     recordTransaction(city, { category: 'construction', label: '拆除回收', amount: result.refund });
@@ -608,14 +809,16 @@ function lotDetails(city, lot, isZone) {
   const road = city.roads[cellKey(lot.roadCell.x, lot.roadCell.y)];
   const connected = isBuildingConnected(city, lot);
   const water = getWaterConnection(city, lot.entrance);
-  const roadDescription = !road ? '入口旁缺少道路' : connected ? '已连通城外道路' : '门前道路尚未连通城外';
+  const roadDescription = !groundRoad(road) ? '入口旁缺少道路' : connected ? '已连通城外道路' : '门前道路尚未连通城外';
   const rules = BUILDING_TYPES[lot.type];
   const lines = [roadDescription];
   if (lot.type === 'pump') {
     const network = getWaterNetworks(city).networks.find(({ pumps }) => pumps.includes(lot.id));
-    lines.push(network ? '机组已接管，供水能力 48 单位' : connected ? '机组等待接管' : '维护入口中断，机组停止供水');
+    lines.push(network ? '机组已接管，供水能力 48 单位' : !freshIntake(city, lot.intake) ? '进水口缺水，请恢复水渠与淡水湖的连接' : connected ? '机组等待接管' : '维护入口中断，机组停止供水');
   } else if (lot.type === 'treatment') {
     lines.push(!water ? '处理站等待接管' : connected ? '与管网接通，处理能力 48 单位/小时' : '维护入口中断，处理站停止运行');
+  } else if (lot.plant) {
+    lines.push(...plantDetails(city, lot));
   } else if (lot.type !== 'park') {
     lines.push(waterDescription(water));
   }
@@ -645,11 +848,21 @@ export function inspectCell(city, x, y) {
   const building = buildingsAt.get(key);
   const road = city.roads[key];
   const pipe = city.pipes[key];
-  const details = { x, y, terrain, zone, building, road, pipe };
+  const scenery = city.scenery?.[key];
+  const details = { x, y, terrain, zone, building, road, pipe, scenery, metro: city.metros?.[key] };
   if (building || zone) return { ...details, ...lotDetails(city, building ?? zone, !building) };
 
   const lines = [`地块 (${x}, ${y})，标高 ${terrain.height} 米`];
   if (road) lines.push(getRoadConnections(city).has(key) ? '已连通城外公路' : '尚未连通城外公路');
+  if (groundRoad(road)) {
+    const degree = getRoadNeighbors(city.roads, road, city.mapId).length;
+    lines.push(CORRIDORS[road.kind ?? 'road'].label);
+    if (degree >= 3) lines.push((road.signal ?? degree >= 4) ? '信号控制 · ' + (signalColor(city.step, road, 0) === 'green' ? '东西放行' : signalColor(city.step, road, 1) === 'green' ? '南北放行' : '黄灯清空路口') : '无信号路口 · 轮流放行');
+  }
+  if (road?.span) lines.push(CORRIDORS[road.span.kind].label + (road.span.end ? ' · 接地桥台' : ' · 桥面与地面分层通行'));
+  if (city.rails?.[key]) lines.push('地面铁路');
+  if (city.metros?.[key]) lines.push('地下铁路线');
+  if (city.canals?.[key]) lines.push(wetCanals(city).has(key) ? '引水渠已接通淡水湖' : '干渠 · 尚未连通淡水湖');
   if (road?.restricted) {
     const { forced, trucks } = getFreightRestrictionImpact(city, [{ x, y }]);
     lines.push(forced ? '货车限穿 · 唯一通道须保留通行' : '货车限穿 · 本街装卸允许驶入');
@@ -659,6 +872,8 @@ export function inspectCell(city, x, y) {
     const network = getWaterNetworks(city).networkByCell.get(key);
     lines.push(`地下管网 ${network.cells.length} 格，供水能力 ${network.capacity} 单位`);
   }
-  const title = road ? road.external ? '城外公路' : '道路' : pipe ? '地下管道' : { land: '陆地', lake: '淡水湖', sea: '海水' }[terrain.type];
-  return { ...details, title, lines };
+  const title = road ? road.external ? '城外公路' : CORRIDORS[road.span?.kind ?? road.kind ?? 'road'].label :
+    city.canals?.[key] ? '引水渠' : city.rails?.[key] ? '地面铁路' : city.metros?.[key] ? '地铁隧道' : pipe ? '地下管道' : { land: '陆地', lake: '淡水湖', sea: '海水' }[terrain.type];
+  if (scenery) lines.unshift(scenery.type === 'tree' ? '市政绿化' : STREET_ITEMS[scenery.type].label);
+  return { ...details, title: scenery ? streetName(scenery) : title, lines };
 }
