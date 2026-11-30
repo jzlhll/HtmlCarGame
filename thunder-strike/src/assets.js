@@ -1,12 +1,11 @@
-import { GAME, RESOURCE_RECIPES, RESOURCE_SPEC, SECTORS } from './config.js';
+import { ENEMIES, GAME, PAYLOADS, RESOURCE_RECIPES, RESOURCE_SPEC, SECTORS } from './config.js';
+import { BATTLE_MODELS } from './models.js';
 import { randomSource } from './route.js';
 
 const DB_NAME = 'thunder-strike:assets:v1';
 const STORE = 'resources';
 const GEOMETRY_NAMES = [
-  'player', 'scout', 'interceptor', 'shear', 'guard', 'gunboat', 'ringguard', 'spindle',
-  'cruiser', 'carrier', 'fortress', 'supply', 'life', 'gun', 'missile', 'station',
-  'planet', 'dreadnought', 'truss', 'ice', 'plating',
+  'player', ...Object.keys(ENEMIES), ...PAYLOADS, 'station', 'planet', 'dreadnought', 'truss', 'ice', 'plating',
 ];
 
 export async function runBatches(iterator, progress) {
@@ -164,6 +163,21 @@ function builder() {
   function rect(x, y, width, height, color, z = 0) {
     polygon([[x, y], [x + width, y], [x + width, y + height], [x, y + height]], color, z);
   }
+  function roundBox(x, y, width, height, radius, color, z = 0) {
+    const r = Math.min(radius, width / 2, height / 2);
+    const dx = width / 2 - r;
+    const dy = height / 2 - r;
+    const corners = [[dx, dy], [-dx, dy], [-dx, -dy], [dx, -dy]];
+    const points = [];
+    for (let corner = 0; corner < corners.length; corner++) {
+      const [offsetX, offsetY] = corners[corner];
+      for (let step = 0; step <= 4; step++) {
+        const angle = (corner + step / 4) * Math.PI / 2;
+        points.push([x + offsetX + Math.cos(angle) * r, y + offsetY + Math.sin(angle) * r]);
+      }
+    }
+    polygon(points, color, z);
+  }
   function oval(x, y, rx, ry, color, z = 0, sides = 32) {
     const perimeter = Array.from({ length: sides }, (_, index) => {
       const angle = index * Math.PI * 2 / sides;
@@ -184,61 +198,7 @@ function builder() {
         rotation(a, rx - width, ry - width)], color, z);
     }
   }
-  return { polygon, rect, oval, ring, data: () => ({ xyz: new Float32Array(xyz), rgb: new Float32Array(rgb) }) };
-}
-
-function aircraft(g, rx, ry, colors, style) {
-  const [shadow, dark, hull, light, spark] = colors;
-  const p = (points, color, z) => g.polygon(points.map(([x, y, dz]) => [x * rx, y * ry, dz]), color, z);
-  for (const side of [-1, 1]) {
-    const wing = style === 'scout' ? 0.56 : style === 'interceptor' ? -0.16 : 0.11;
-    p([[0.12 * side, 0.42], [side, wing - 0.33], [0.89 * side, -0.65], [0.35 * side, -0.45]], shadow, 0);
-    p([[0.18 * side, 0.26], [side, wing - 0.35], [0.61 * side, -0.52], [0.35 * side, -0.29]], side < 0 ? dark : hull, 0.13);
-    p([[0.32 * side, -0.12], [0.90 * side, wing - 0.38], [0.76 * side, -0.37]], light, 0.19);
-    const pod = (style === 'gunboat' ? 0.82 : 0.42) * side;
-    p([[pod - 0.11, -0.61], [pod + 0.11, -0.61], [pod + 0.08, 0.13], [pod - 0.08, 0.13]], dark, 0.25);
-    p([[pod - 0.07, -0.61], [pod + 0.07, -0.61], [pod + 0.045, -0.78], [pod - 0.045, -0.78]], spark, 0.26);
-  }
-  p([[0, 1], [-0.33, 0.2], [-0.27, -0.60], [0, -0.78]], dark, 0.36);
-  p([[0, 1], [0.33, 0.2], [0.27, -0.60], [0, -0.78]], hull, 0.36);
-  p([[0, 1], [-0.19, 0.20], [0, -0.52, 0.22], [0.16, 0.14]], light, 0.39);
-  p([[0, 0.46], [-0.115, 0.17], [0, -0.14], [0.115, 0.17]], spark, 0.64);
-}
-
-const enemyColors = [0x28132a, 0x6c485b, 0xb098a4, 0xe6c2b4, 0xff775a];
-const playerColors = [0x0d2946, 0x386896, 0x85c1ef, 0xe1f5ff, 0x6ffaff];
-const bossColors = [0x260f20, 0x775166, 0xbf8b8a, 0xf9d6ae, 0xff694a];
-
-function disc(g, radius, width, boss) {
-  g.oval(0, 0, width, radius, 0x28192e, 0, 16);
-  g.ring(0, 0, width, radius, radius * 0.24, boss ? 0xad777d : 0x9e6d80, 0.1, 0, Math.PI * 2, 16);
-  g.oval(0, 0, width * 0.5, radius * 0.48, 0x5c426c, 0.22, 12);
-  g.ring(0, 0, width * 0.51, radius * 0.49, radius * 0.13, 0xffa579, 0.32, 0, Math.PI * 2, 12);
-  g.oval(0, 0, width * 0.19, radius * 0.22, 0xff794f, 0.35, 12);
-  for (let index = 0; index < 8; index++) {
-    const a = index * Math.PI / 4;
-    g.oval(Math.cos(a) * width * 0.89, Math.sin(a) * radius * 0.89, radius * 0.07, radius * 0.07, 0xffc19d, 0.25, 6);
-  }
-}
-
-function payload(g, name) {
-  g.polygon([[0, 3.35], [-2.95, 1.75], [-2.95, -1.75], [0, -3.35], [2.95, -1.75], [2.95, 1.75]], 0xe1f0ff);
-  g.polygon([[0, 2.88], [-2.53, 1.45], [-2.53, -1.45], [0, -2.88], [2.53, -1.45], [2.53, 1.45]], 0x101a2f, 0.1);
-  if (name === 'life') {
-    g.polygon([[0, -1.75], [-1.85, 0.28], [-1.78, 1.08], [-1.06, 1.57], [0, 0.94]], 0xff6485, 0.2);
-    g.polygon([[0, -1.75], [1.85, 0.28], [1.78, 1.08], [1.06, 1.57], [0, 0.94]], 0xff8aa4, 0.2);
-  }
-  if (name === 'gun') {
-    for (const center of [-0.75, 0.65]) {
-      g.polygon([[-1.48, center - 0.35], [0, center + 0.45], [1.48, center - 0.35], [1.48, center + 0.35],
-        [0, center + 1.15], [-1.48, center + 0.35]], 0xffce72, 0.24);
-    }
-  }
-  if (name === 'missile') {
-    g.polygon([[0, 2.0], [-0.69, 0.86], [-0.58, -1.42], [0.58, -1.42], [0.69, 0.86]], 0xa4f9ff, 0.24);
-    g.polygon([[-0.47, 0], [-1.48, -1.57], [-0.55, -1.12]], 0x44cfe1, 0.25);
-    g.polygon([[0.47, 0], [1.48, -1.57], [0.55, -1.12]], 0x44cfe1, 0.25);
-  }
+  return { polygon, rect, roundBox, oval, ring, data: () => ({ xyz: new Float32Array(xyz), rgb: new Float32Array(rgb) }) };
 }
 
 function station(g) {
@@ -306,44 +266,15 @@ function debris(g, name, random) {
 function* makeGeometry() {
   const random = randomSource(RESOURCE_SPEC.geometry.seed);
   const result = {};
-  const small = {
-    player: [4.05, 4.45, playerColors, 'interceptor'],
-    scout: [3.05, 3.5, enemyColors, 'scout'],
-    interceptor: [4, 3.7, enemyColors, 'interceptor'],
-    shear: [3.5, 4.3, enemyColors, 'scout'],
-    gunboat: [7.7, 6.6, enemyColors, 'gunboat'],
-    spindle: [4.9, 9.3, enemyColors, 'scout'],
-    cruiser: [14, 11, bossColors, 'gunboat'],
-    fortress: [12.8, 10, bossColors, 'gunboat'],
+  const models = {
+    ...BATTLE_MODELS, station, planet, dreadnought,
+    truss: g => debris(g, 'truss', random),
+    ice: g => debris(g, 'ice', random),
+    plating: g => debris(g, 'plating', random),
   };
   for (const name of GEOMETRY_NAMES) {
     const g = builder();
-    if (small[name]) aircraft(g, ...small[name]);
-    if (name === 'supply') {
-      aircraft(g, 4.8, 5.7, [0x25253b, 0x3c5364, 0x8ba7b2, 0xcbd9dc, 0xf0d58c], 'gunboat');
-      g.rect(-2.7, -3.7, 5.4, 6.5, 0x364055, 0.75);
-    }
-    if (name === 'guard') disc(g, 3, 3.1, false);
-    if (name === 'ringguard') disc(g, 5.8, 6.8, false);
-    if (name === 'carrier') {
-      g.rect(-11.7, -2, 23.4, 4, 0x62485a);
-      disc(g, 6.3, 13.5, true);
-      g.oval(-9, 0, 3.7, 3.7, 0xb67675, 0.43, 12);
-      g.oval(9, 0, 3.7, 3.7, 0xb67675, 0.43, 12);
-      g.oval(-9, 0, 1.3, 1.3, 0xffb081, 0.45, 12);
-      g.oval(9, 0, 1.3, 1.3, 0xffb081, 0.45, 12);
-    }
-    if (name === 'fortress') {
-      g.rect(-10, -6, 20, 12, 0x875264, 0.75);
-      g.rect(-9, -5.2, 18, 10.4, 0x4c354c, 0.78);
-      g.ring(0, 0, 5.2, 5.2, 0.7, 0xd68f71, 0.82, 0, Math.PI * 2, 16);
-      g.oval(0, 0, 2.4, 2.4, 0xff795b, 0.84, 12);
-    }
-    if (name === 'life' || name === 'gun' || name === 'missile') payload(g, name);
-    if (name === 'station') station(g);
-    if (name === 'planet') planet(g);
-    if (name === 'dreadnought') dreadnought(g);
-    if (name === 'truss' || name === 'ice' || name === 'plating') debris(g, name, random);
+    models[name](g);
     result[name] = g.data();
     yield;
   }

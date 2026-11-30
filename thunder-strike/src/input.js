@@ -13,9 +13,15 @@ export class FlightInput {
     this.game = game;
     this.keys = new Set();
     this.movement = { dx: 0, dy: 0, target: { active: false, x: 0, y: 0 } };
+    let pauseKeyHeld = false;
     window.addEventListener('keydown', event => {
       if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return;
-      if (event.code === 'Escape' && !event.repeat) {
+      if (event.code === 'Space') {
+        if (!event.repeat && (isActive() || !(event.target instanceof HTMLButtonElement))) {
+          pauseKeyHeld = onPause();
+        }
+        if (pauseKeyHeld || isActive()) event.preventDefault();
+      } else if (event.code === 'Escape' && !event.repeat) {
         if (onPause()) event.preventDefault();
       } else if (event.code === 'KeyR' && !event.repeat && onRetry) {
         if (onRetry()) event.preventDefault();
@@ -24,8 +30,18 @@ export class FlightInput {
         this.keys.add(event.code);
       }
     });
-    window.addEventListener('keyup', event => this.keys.delete(event.code));
-    window.addEventListener('blur', () => this.clear());
+    window.addEventListener('keyup', event => {
+      if (event.code === 'Space' && pauseKeyHeld) {
+        // 暂停后焦点会移到“继续飞行”，拦住同一次空格松开时的默认点击。
+        pauseKeyHeld = false;
+        event.preventDefault();
+      }
+      this.keys.delete(event.code);
+    });
+    window.addEventListener('blur', () => {
+      pauseKeyHeld = false;
+      this.clear();
+    });
     canvas.addEventListener('pointerdown', event => {
       if (!isActive() || this.pointer || event.button !== 0) return;
       const plane = game().player;

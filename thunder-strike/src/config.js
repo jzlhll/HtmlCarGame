@@ -1,4 +1,4 @@
-export const APP_VERSION = '1.1.0';
+export const APP_VERSION = '1.3.0';
 export const RECORD_FORMAT_VERSION = 1;
 export const SETTINGS_FORMAT_VERSION = 1;
 
@@ -13,7 +13,7 @@ export const GAME = {
   bossEntry: 3,
   warning: 0.6,
   maxEnemies: 48,
-  maxEnemyBullets: 512,
+  maxEnemyBullets: 544,
   enemyBulletWarningRatio: 0.85,
   enemyBulletRadius: 0.7,
   maxPlayerBullets: 192,
@@ -86,7 +86,7 @@ export const WEAPONS = {
 };
 
 export const RESOURCE_RECIPES = {
-  geometry: 1,
+  geometry: 3,
   starfield: 1,
   nebula: 1,
 };
@@ -140,4 +140,21 @@ export const SUPPLIES = [
   [70, -26, 'life'], [102, 0, 'gun'], [110, 0, 'life'], [120, 26, 'missile'],
 ];
 
-export const PAYLOADS = ['life', 'gun', 'missile'];
+export const SUPPLY_ATTACK = {
+  first: 1.2,
+  interval: 3.2,
+  shot: { shape: 'line', count: 1, angle: 0, y: -5.7, speed: 26, label: '直线炮', color: 0 },
+};
+
+export const SHIELD_PICKUP = {
+  duration: 10,
+  lifetime: 18,
+  first: [30, 90],
+  interval: [120, 160],
+  speed: [6, 10],
+  spawnY: [8, 48],
+  spawnMargin: 12,
+  edgeMargin: 4,
+};
+
+export const PAYLOADS = ['life', 'gun', 'missile', 'shield'];

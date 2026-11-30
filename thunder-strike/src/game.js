@@ -1,4 +1,4 @@
-import { ENEMIES, GAME, PLAYER, SUPPLIES, WEAPONS } from './config.js';
+import { ENEMIES, GAME, PLAYER, SHIELD_PICKUP, SUPPLIES, SUPPLY_ATTACK, WEAPONS } from './config.js';
 import { contact, noContact } from './collision.js';
 import {
   advanceRandom, bossReady, bossVolley, clamp, createMediumAttack, createRoute, enemyHealth, mix,
@@ -7,6 +7,8 @@ import {
 
 const halfHeight = GAME.height / 2;
 const warningTicks = ticks(GAME.warning);
+const firstSupplyShot = ticks(SUPPLY_ATTACK.first);
+const supplyShotInterval = ticks(SUPPLY_ATTACK.interval);
 const stationary = { x: 0, y: 0, active: false };
 
 function pool(capacity) {
@@ -65,7 +67,7 @@ export class Game {
   }
 
   reset({ level = 1, boss = 0, lives = PLAYER.lives, gun = 1, missile = 0 } = {}) {
-    Object.assign(this.player, { lives, gun, missile, invulnerableUntil: 0 });
+    Object.assign(this.player, { lives, gun, missile, invulnerableUntil: 0, shieldUntil: 0 });
     Object.assign(this.stats, { activeBullets: 0, highWater: 0, failed: 0, aboveWarning: false });
     this.events.length = 0;
     this.score = 0;
@@ -75,7 +77,10 @@ export class Game {
     this.feedback = null;
     this.result = null;
     this.snapshot = null;
+    clear(this.drops);
     this.enterLevel(level);
+    this.shieldRandomState = (this.development ? this.route.seed : Math.random() * 0x100000000) >>> 0;
+    this.nextShieldDrop = ticks(this.shieldRandom(...SHIELD_PICKUP.first));
     if (boss) {
       this.routeTick = boss === 1 ? routeEnd : bossReady;
       this.waveIndex = this.route.events.length;
@@ -93,6 +98,12 @@ export class Game {
     const { player, halfWidth } = this;
     player.x = clamp(player.x, PLAYER.halfWidth - halfWidth, halfWidth - PLAYER.halfWidth);
     player.px = clamp(player.px, PLAYER.halfWidth - halfWidth, halfWidth - PLAYER.halfWidth);
+    const shield = this.drops.find(drop => drop.active && drop.payload === 'shield');
+    if (shield) {
+      const edge = halfWidth - SHIELD_PICKUP.edgeMargin;
+      shield.x = clamp(shield.x, -edge, edge);
+      shield.px = clamp(shield.px, -edge, edge);
+    }
   }
 
   enterLevel(level, sceneLead = 0) {
@@ -111,7 +122,9 @@ export class Game {
     this.stats.aboveWarning = false;
     Object.assign(this.player, { x: PLAYER.startX, y: PLAYER.startY, angle: 0, vx: 0 });
     savePose(this.player);
+    const shield = this.drops.find(drop => drop.active && drop.payload === 'shield');
     for (const group of this.pools) clear(group);
+    if (shield) shield.active = true;
   }
 
   emit(sound, detail) {
@@ -144,6 +157,8 @@ export class Game {
       if (enemy.active && enemy.type !== 'supply') enemy.active = false;
     }
     clear(this.enemyBullets);
+    this.stats.activeBullets = 0;
+    this.stats.aboveWarning = false;
     const [, x, payload] = SUPPLIES.at(-1);
     this.newEnemy({ type: 'supply', x: x * this.route.mirror, payload });
     this.newBoss(this.routeTick);
@@ -159,7 +174,7 @@ export class Game {
       score: this.score, kills: this.kills, routeTick: this.routeTick, visualTick: this.visualTick,
       waveIndex: this.waveIndex, markIndex: this.markIndex, nextId: this.nextId, phase: this.phase,
       nextGun: this.nextGun, nextMissile: this.nextMissile, feedback: this.feedback, randomState: this.randomState,
-      transitionStart: this.transitionStart,
+      transitionStart: this.transitionStart, nextShieldDrop: this.nextShieldDrop, shieldRandomState: this.shieldRandomState,
     });
   }
 
@@ -168,12 +183,12 @@ export class Game {
     const { player, pools, bossId, ...state } = structuredClone(this.snapshot);
     Object.assign(this, state, { result: null });
     Object.assign(this.player, player);
-    this.setFieldWidth(this.halfWidth * 2);
     for (let index = 0; index < this.pools.length; index++) {
       const group = this.pools[index];
       clear(group);
       for (const [slot, fields] of pools[index]) Object.assign(group[slot], fields);
     }
+    this.setFieldWidth(this.halfWidth * 2);
     this.boss = this.enemies.find(enemy => enemy.active && enemy.id === bossId) ?? null;
     this.stats.activeBullets = pools[1].length;
     this.stats.aboveWarning = this.stats.activeBullets / GAME.maxEnemyBullets > GAME.enemyBulletWarningRatio;
@@ -397,6 +412,14 @@ export class Game {
     this.updateBossAttacks(enemy);
   }
 
+  updateSupply(enemy, age, model) {
+    enemy.y = halfHeight - age * model.speed * GAME.step;
+    if (age === firstSupplyShot + enemy.serial * supplyShotInterval) {
+      this.shootEnemy(enemy, SUPPLY_ATTACK.shot);
+      enemy.serial++;
+    }
+  }
+
   updateEnemies() {
     for (const enemy of this.enemies) {
       if (!enemy.active) continue;
@@ -405,7 +428,7 @@ export class Game {
       const age = this.routeTick - enemy.born;
       if (model.tier === 'boss') this.updateBoss(enemy, age);
       else if (model.tier === 'medium') this.updateMedium(enemy, age, model);
-      else if (model.tier === 'supply') enemy.y = halfHeight - age * model.speed * GAME.step;
+      else if (model.tier === 'supply') this.updateSupply(enemy, age, model);
       else this.updateSmall(enemy, age, model);
       if (enemy.y < -halfHeight - model.radius) enemy.active = false;
     }
@@ -497,7 +520,11 @@ export class Game {
     const player = this.player;
     let description = '';
     let sound;
-    if (payload === 'life' && player.lives < PLAYER.maxLives) {
+    if (payload === 'shield') {
+      player.shieldUntil = this.visualTick + ticks(SHIELD_PICKUP.duration);
+      description = '无敌 ' + SHIELD_PICKUP.duration + ' 秒';
+      sound = 'shield';
+    } else if (payload === 'life' && player.lives < PLAYER.maxLives) {
       player.lives++;
       description = '生命 +1';
       sound = 'life';
@@ -513,11 +540,46 @@ export class Game {
     this.emit(sound);
   }
 
+  shieldRandom(minimum, maximum) {
+    this.shieldRandomState = advanceRandom(this.shieldRandomState);
+    return mix(minimum, maximum, this.shieldRandomState / 0x100000000);
+  }
+
+  spawnShieldDrop() {
+    const edge = this.halfWidth - SHIELD_PICKUP.spawnMargin;
+    const angle = this.shieldRandom(0, 2 * Math.PI);
+    const speed = this.shieldRandom(...SHIELD_PICKUP.speed);
+    const shield = spawn(this.drops, {
+      x: this.shieldRandom(-edge, edge), y: this.shieldRandom(...SHIELD_PICKUP.spawnY),
+      vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed, payload: 'shield',
+      expiresAt: this.visualTick + ticks(SHIELD_PICKUP.lifetime),
+    });
+    if (shield) this.nextShieldDrop = this.visualTick + ticks(this.shieldRandom(...SHIELD_PICKUP.interval));
+  }
+
   updateDrops() {
     for (const drop of this.drops) {
       if (!drop.active) continue;
-      savePose(drop);
-      drop.y -= GAME.dropSpeed * GAME.step;
+      if (drop.payload === 'shield') {
+        if (this.visualTick >= drop.expiresAt) {
+          drop.active = false;
+          continue;
+        }
+        advance(drop);
+        const xEdge = this.halfWidth - SHIELD_PICKUP.edgeMargin;
+        const yEdge = halfHeight - SHIELD_PICKUP.edgeMargin;
+        if (Math.abs(drop.x) > xEdge) {
+          drop.x = clamp(drop.x, -xEdge, xEdge);
+          drop.vx *= -1;
+        }
+        if (Math.abs(drop.y) > yEdge) {
+          drop.y = clamp(drop.y, -yEdge, yEdge);
+          drop.vy *= -1;
+        }
+      } else {
+        savePose(drop);
+        drop.y -= GAME.dropSpeed * GAME.step;
+      }
       if (contact(this.player, drop, GAME.pickupRadius, 0) !== noContact) {
         this.collect(drop.payload);
         drop.active = false;
@@ -541,7 +603,7 @@ export class Game {
       }
     }
     if (this.stats.activeBullets / GAME.maxEnemyBullets <= GAME.enemyBulletWarningRatio) this.stats.aboveWarning = false;
-    if (this.player.invulnerableUntil > this.visualTick) return;
+    if (Math.max(this.player.invulnerableUntil, this.player.shieldUntil) > this.visualTick) return;
     for (const enemy of this.enemies) {
       if (!enemy.active || !enemy.vulnerable) continue;
       const { radius, shapes, name } = ENEMIES[enemy.type];
@@ -597,6 +659,7 @@ export class Game {
         if (enemy.y < -halfHeight - ENEMIES.supply.radius) enemy.active = false;
       }
     }
+    if (this.phase !== 'transition' && this.visualTick >= this.nextShieldDrop) this.spawnShieldDrop();
     this.updateDrops();
     if (this.phase !== 'transition') this.checkPlayer();
     for (const effect of this.effects) {

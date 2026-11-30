@@ -202,6 +202,13 @@ export class FlightScene {
       this.sectors.push(makeSector(scene, assets, shapes, index, backdrop));
       yield;
     }
+    this.backgroundShade = new THREE.Mesh(backdrop, new THREE.MeshBasicMaterial({
+      color: 0x1a1a1a, transparent: true, opacity: 0.34, depthWrite: false,
+    }));
+    this.backgroundShade.position.z = -4;
+    this.backgroundShade.renderOrder = -0.5;
+    this.backgroundShade.scale.x = this.fieldWidth / GAME.width;
+    scene.add(this.backgroundShade);
 
     const material = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide });
     const solid = new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide });
@@ -213,16 +220,15 @@ export class FlightScene {
     this.player = new THREE.Group();
     this.playerModel = new THREE.Mesh(shapes.player, material);
     this.player.add(this.playerModel);
-    const engine = new THREE.Mesh(new THREE.CircleGeometry(1, 12), new THREE.MeshBasicMaterial({
-      color: 0x1ea9f4, transparent: true, opacity: 0.65, blending: THREE.AdditiveBlending, depthWrite: false,
-    }));
-    engine.position.set(0, -3.7, 0);
-    engine.scale.set(1.1, 3.2, 1);
-    this.player.add(engine);
-    const hitbox = new THREE.Mesh(disc, new THREE.MeshBasicMaterial({ color: 0xb4fcff }));
+    const hitbox = new THREE.Mesh(disc, new THREE.MeshBasicMaterial({ color: 0xfff1ca }));
     hitbox.scale.setScalar(0.55);
     hitbox.position.z = 1.1;
     this.player.add(hitbox);
+    this.shield = new THREE.Mesh(new THREE.RingGeometry(5.9, 6.3, 36), new THREE.MeshBasicMaterial({
+      color: 0xd6b8ff, transparent: true, opacity: 0.66, depthWrite: false,
+    }));
+    this.shield.position.z = 1.2;
+    this.player.add(this.shield);
     scene.add(this.player);
     yield;
 
@@ -255,7 +261,7 @@ export class FlightScene {
       this.playerShots, this.missiles, this.trails, this.enemyShots, this.explosions, this.aimLines, this.aimPoints,
     ];
     this.shipCounts = Object.fromEntries(visualTypes.map(type => [type, 0]));
-    this.payloadCounts = { life: 0, gun: 0, missile: 0 };
+    this.payloadCounts = Object.fromEntries(PAYLOADS.map(type => [type, 0]));
   }
 
   resize() {
@@ -270,6 +276,7 @@ export class FlightScene {
     this.camera.left = -this.fieldWidth / 2;
     this.camera.right = this.fieldWidth / 2;
     this.camera.updateProjectionMatrix();
+    if (this.backgroundShade) this.backgroundShade.scale.x = this.fieldWidth / GAME.width;
     this.renderer.setPixelRatio(dpr);
     this.renderer.setSize(width, height, false);
   }
@@ -311,7 +318,7 @@ export class FlightScene {
     const counts = this.shipCounts;
     const picks = this.payloadCounts;
     for (const type of visualTypes) counts[type] = 0;
-    picks.life = picks.gun = picks.missile = 0;
+    for (const type of PAYLOADS) picks[type] = 0;
     if (game) {
       for (const enemy of game.enemies) {
         if (!enemy.active) continue;
@@ -325,7 +332,8 @@ export class FlightScene {
       for (const drop of game.drops) {
         if (!drop.active) continue;
         const pulse = 0.98 + Math.sin(game.visualTick * 0.14) * 0.09;
-        transform(this.payloads[drop.payload], picks[drop.payload]++, drop.x, mix(drop.py, drop.y, alpha), 1.3, 0, pulse);
+        transform(this.payloads[drop.payload], picks[drop.payload]++, mix(drop.px, drop.x, alpha),
+          mix(drop.py, drop.y, alpha), 1.3, 0, pulse);
       }
     }
     for (const type of visualTypes) finish(this.ships[type], counts[type]);
@@ -431,8 +439,11 @@ export class FlightScene {
     }
 
     const character = game?.player;
+    const shielded = Boolean(character && character.shieldUntil > game.visualTick);
     this.player.visible = Boolean(character && character.lives &&
-      (character.invulnerableUntil <= game.visualTick || Math.floor(game.visualTick / 4) % 2 === 0));
+      (shielded || character.invulnerableUntil <= game.visualTick || Math.floor(game.visualTick / 4) % 2 === 0));
+    this.shield.visible = shielded;
+    if (shielded) this.shield.material.opacity = 0.66 + Math.sin(game.visualTick * 0.14) * 0.12;
     if (this.player.visible) {
       this.player.position.set(mix(character.px, character.x, alpha), mix(character.py, character.y, alpha), 3.3);
       this.playerModel.rotation.y = -character.vx / PLAYER.speed * 0.21;

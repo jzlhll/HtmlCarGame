@@ -19,7 +19,7 @@ const markup = `
       <section class="controls">
         <h2>飞行操作</h2>
         <div><kbd>WASD</kbd><kbd>↑ ↓ ← →</kbd><span>移动</span></div>
-        <div><kbd>ESC</kbd><span>暂停 / 继续</span></div>
+        <div><kbd>空格</kbd><kbd>Esc</kbd><span>暂停 / 继续</span></div>
         <p>触屏拖动战机。机身亮点是受击区。</p>
       </section>
     </aside>
@@ -39,7 +39,7 @@ const markup = `
           </div>
         </div>
         <div class="score"><span>得分</span><b id="score"></b></div>
-        <button id="pause" class="pause" type="button" aria-label="暂停游戏" title="暂停（Esc）">
+        <button id="pause" class="pause" type="button" aria-label="暂停游戏" title="暂停（空格 / Esc）">
           <span class="pause-icon" aria-hidden="true"></span><span class="pause-label">暂停</span>
         </button>
       </header>
@@ -66,7 +66,7 @@ const markup = `
                 <button id="sound" type="button" class="secondary" aria-pressed="true">音效开启</button>
                 <button id="end" type="button" class="secondary end" hidden>结束本局</button>
               </div>
-              <p class="flight-guide" id="flight-guide"><span>方向键 / WASD 移动 · Esc 暂停</span><span>拖动战机</span></p>
+              <p class="flight-guide" id="flight-guide"><span>方向键 / WASD 移动 · 空格暂停</span><span>拖动战机</span></p>
               <p id="storage" class="storage" role="status" hidden></p>
             </div>
           </div>
@@ -87,6 +87,7 @@ const markup = `
         <div><i class="supply life" aria-hidden="true">♥</i> 血包</div>
         <div><i class="supply gun" aria-hidden="true">⇈</i> 主炮强化</div>
         <div><i class="supply missile" aria-hidden="true">▲</i> 跟踪弹舱</div>
+        <div><i class="supply shield" aria-hidden="true">⬟</i> 无敌护盾</div>
       </section>
     </aside>
   </div>
@@ -195,6 +196,16 @@ export function mount({ development = false, options = {}, errors = [] } = {}) {
     }
     if (view !== 'play') scene.draw(game, alpha);
   };
+  let displayResolution;
+  function updateDisplayScale() {
+    const displayDpr = window.devicePixelRatio || 1;
+    app.style.setProperty('--display-dpr', String(displayDpr));
+    displayResolution?.removeEventListener('change', updateDisplayScale);
+    displayResolution = window.matchMedia(`(resolution: ${displayDpr}dppx)`);
+    displayResolution.addEventListener('change', updateDisplayScale);
+    resize();
+  }
+  updateDisplayScale();
   new ResizeObserver(resize).observe(field);
   window.addEventListener('resize', resize);
   field.addEventListener('webglcontextlost', event => {
@@ -445,7 +456,7 @@ export function mount({ development = false, options = {}, errors = [] } = {}) {
         p95 = samples[Math.ceil(samples.length * 0.95) - 1];
       }
       const { activeBullets, highWater, failed } = game.stats;
-      const immune = Math.max(0, player.invulnerableUntil - visualTick);
+      const immune = Math.max(0, player.invulnerableUntil - visualTick, player.shieldUntil - visualTick);
       setText(diagnostics, 'R 重开波次 · 敌弹 ' + activeBullets + '/' + GAME.maxEnemyBullets
         + ' · 峰值 ' + highWater + ' · 失败 ' + failed + '\n绘制 ' + (scene?.drawCalls ?? 0)
         + ' · 敌弹 ' + (scene?.projectileCalls ?? 0) + ' · P95 ' + (p95?.toFixed(1) ?? '—')
