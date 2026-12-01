@@ -82,23 +82,28 @@ function makeStarLayer(data) {
       uniform float span;
       attribute float glow;
       varying float brightness;
+      varying float warmth;
       void main() {
         brightness = glow;
+        warmth = fract(abs(position.x * 0.13 + position.y * 0.27));
         vec3 p = position;
         p.y = mod(p.y - offset, span) - span / 2.0;
         gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
-        gl_PointSize = (0.85 + pow(glow, 9.0) * 2.5) * dpr;
+        gl_PointSize = (1.0 + pow(glow, 11.0) * 5.2) * dpr;
       }
     `,
     fragmentShader: `
       varying float brightness;
+      varying float warmth;
       uniform float opacity;
       void main() {
         vec2 p = abs(gl_PointCoord - 0.5) * 2.0;
-        float dotShape = 1.0 - smoothstep(0.15, 0.98, length(p));
-        float shine = pow(brightness, 8.0) * 0.52;
-        gl_FragColor = vec4(vec3(0.54 + shine, 0.72 + shine, 1.0),
-          dotShape * opacity * (0.28 + brightness * 0.42));
+        float radius = length(p);
+        float core = 1.0 - smoothstep(0.05, 0.78, radius);
+        float rays = (1.0 - smoothstep(0.0, 0.14, min(p.x, p.y)))
+          * (1.0 - smoothstep(0.12, 1.0, max(p.x, p.y)));
+        vec3 tint = mix(vec3(0.58, 0.77, 1.0), vec3(1.0, 0.83, 0.68), smoothstep(0.65, 0.95, warmth));
+        gl_FragColor = vec4(tint, max(core, rays * pow(brightness, 12.0)) * opacity * (0.32 + brightness * 0.48));
       }
     `,
   });
@@ -123,7 +128,7 @@ function makeSector(scene, assets, geometries, index, backdrop) {
   scene.add(cloud);
 
   const shape = new THREE.Mesh(geometries[tint], new THREE.MeshBasicMaterial({
-    vertexColors: true, side: THREE.DoubleSide, transparent: true, depthWrite: false,
+    vertexColors: true, side: THREE.DoubleSide, forceSinglePass: true, transparent: true, depthWrite: false,
   }));
   shape.renderOrder = -3 + index / 4;
   scene.add(shape);
@@ -212,7 +217,7 @@ export class FlightScene {
       yield;
     }
     this.backgroundShade = new THREE.Mesh(backdrop, new THREE.MeshBasicMaterial({
-      color: 0x091121, transparent: true, opacity: 0.46, depthWrite: false,
+      color: 0x091121, transparent: true, opacity: 0.38, depthWrite: false,
     }));
     this.backgroundShade.position.z = -4;
     this.backgroundShade.renderOrder = -0.5;

@@ -15,26 +15,50 @@ function mirror(g, points, color, z) {
 }
 
 function canopy(g, x, y, width, length, z) {
-  g.oval(x, y, width, length, 0x101e30, z, 18);
-  g.oval(x - width * 0.14, y + length * 0.14, width * 0.58, length * 0.71, 0x23607a, z + 0.025, 14);
-  g.oval(x - width * 0.32, y + length * 0.37, width * 0.17, length * 0.34, 0xa0dfdf, z + 0.05, 10);
+  const glass = (points, paint, depth) => g.polygon(
+    points.map(([u, v]) => [x + u * width, y + v * length]), paint, z + depth);
+  g.oval(x, y, width, length, ink, z, 20);
+  glass([[-0.85, 0.12], [-0.54, 0.75], [0, 0.94], [0.18, 0.13], [-0.36, -0.63], [-0.66, -0.51]],
+    [0x347f9b, 0xcaf9ec, 0x87ded8, 0x428fa7, 0x21526e, 0x285775], 0.02);
+  glass([[0.18, 0.13], [0, 0.94], [0.67, 0.57], [0.86, -0.04], [0.46, -0.67], [0, -0.87], [-0.36, -0.63]],
+    [0x27567a, 0x599cae, 0x205477, 0x152e4d, 0x132638, 0x34788a, 0x57a0ad], 0.02);
+  glass([[-0.96, -0.10], [-0.93, 0.04], [0.95, -0.24], [0.89, -0.34]], ink, 0.04);
 }
 
 function fuselage(g, width, length, color, stripe = cream) {
-  const hull = [[0, 1], [0.54, 0.8], [0.88, 0.44], [1, -0.12], [0.74, -0.62], [0, -0.86],
-    [-0.74, -0.62], [-1, -0.12], [-0.88, 0.44], [-0.54, 0.8]];
-  g.polygon(hull.map(([x, y]) => [x * width, y * length]), ink, 0.35);
-  g.polygon(hull.map(([x, y]) => [x * width * 0.92, y * length * 0.96]), color, 0.38);
-  g.polygon(hull.map(([x, y]) => [x * width * 0.52, y * length * 0.94]), stripe, 0.41);
-  canopy(g, 0, length * 0.34, width * 0.46, length * 0.29, 0.48);
+  // 依次收出机鼻、肩甲和发动机尾段，折线两侧分别表现向光面与背光面。
+  const sections = [[-0.86, 0.32, 0.03], [-0.62, 0.74, 0.15], [-0.12, 1, 0.21],
+    [0.44, 0.88, 0.22], [0.8, 0.46, 0.12], [1, 0.035, 0.01]];
+  const rails = [[-1, 0], [-0.78, 0.4], [-0.42, 0.82], [-0.1, 1], [0.48, 0.72], [0.82, 0.32], [1, 0]];
+  const paints = [[ink, color], [color, stripe], [stripe, ivory], [stripe, 0xd9bb87], [color, ink], [color, ink]];
+  const ribs = sections.map(([y, breadth, height]) => rails.map(([x, rise]) =>
+    [x * breadth * width, y * length, 0.35 + height * rise]));
+  for (let row = 1; row < ribs.length; row++) {
+    for (let i = 0; i < paints.length; i++) {
+      const [a, b] = paints[i];
+      g.polygon([ribs[row - 1][i], ribs[row - 1][i + 1], ribs[row][i + 1], ribs[row][i]], [a, b, b, a]);
+    }
+  }
+  canopy(g, 0, length * 0.39, width * 0.54, length * 0.29, 0.58);
+  for (const t of [-0.64, -0.53, -0.42]) {
+    const y = length * t;
+    g.polygon([[-0.34 * width, y], [0.34 * width, y], [0.27 * width, y + length * 0.047],
+      [-0.28 * width, y + length * 0.047]], [ink, 0x526675, ink, 0x374756], 0.56);
+  }
 }
 
 function nacelle(g, x, y, width, length, color, flame = false, z = 0.2) {
   const tail = y - length / 2;
   g.roundBox(x, y, width, length, width * 0.34, ink, z);
   g.roundBox(x, y + length * 0.16, width * 0.86, length * 0.64, width * 0.30, color, z + 0.03);
+  g.polygon([[x - width * 0.36, y], [x - width * 0.36, y + length * 0.33],
+    [x - width * 0.17, y + length * 0.44], [x + width * 0.20, y + length * 0.44],
+    [x + width * 0.31, y]], [color, cream, ivory, color, ink], z + 0.05);
   g.roundBox(x, y, width * 0.86, length * 0.16, width * 0.08, cream, z + 0.06);
   g.oval(x, tail, width * 0.34, width * 0.23, 0x214356, z + 0.08, 12);
+  for (const t of [0.15, 0.29]) {
+    g.rect(x - width * 0.34, tail + length * t, width * 0.68, length * 0.055, 0x78909a, z + 0.09);
+  }
   if (flame) {
     g.polygon([[x - width * 0.24, tail], [x + width * 0.24, tail],
       [x + width * 0.12, tail - 0.47], [x, tail - 0.95], [x - width * 0.12, tail - 0.47]], hotPink, z + 0.06);
@@ -52,9 +76,21 @@ function fighter(g, { width, length, color, body, wing, band, rearWing, twin = f
   }
   paintWing(wing, ink, 0.09);
   paintWing(wing, color, 0.12, 0.96);
-  paintWing(band, cream, 0.15);
+  for (const side of [-1, 1]) {
+    const skin = wing.map(([x, y]) => [side * x * width * 0.95, y * length * 0.95, 0.14]);
+    // 抬高翼面中部，沿前缘拉出高光，副翼后缘压暗。
+    const center = skin.reduce(([x, y], point) => [x + point[0], y + point[1]], [0, 0]);
+    const spine = [center[0] / skin.length, center[1] / skin.length, 0.24];
+    for (let i = 0; i < skin.length; i++) {
+      const next = (i + 1) % skin.length;
+      const front = wing[next][0] > wing[i][0];
+      const edge = front ? (side < 0 ? ivory : cream) : ink;
+      g.polygon([skin[i], skin[next], spine], [edge, color, front ? color : ink]);
+    }
+  }
+  paintWing(band, cream, 0.25);
   if (twin) {
-    for (const side of [-1, 1]) nacelle(g, side * width * 0.39, -length * 0.47, width * 0.27, length * 0.48, gold, true);
+    for (const side of [-1, 1]) nacelle(g, side * width * 0.39, -length * 0.47, width * 0.27, length * 0.48, gold, true, 0.26);
   }
   fuselage(g, width * 0.29, length, body);
 }
@@ -65,8 +101,8 @@ function player(g) {
     wing: [[0.15, 0.52], [0.49, 0.30], [0.78, 0.04], [1, -0.38], [0.97, -0.54], [0.69, -0.48], [0.16, -0.20]],
     band: [[0.60, 0.15], [0.78, 0.002], [0.93, -0.28], [0.88, -0.44], [0.72, -0.41]],
   });
-  g.oval(0, 0, 0.83, 0.83, 0xa73726, 0.60, 16);
-  g.oval(0, 0, 0.68, 0.68, 0xff8e33, 0.63, 16);
+  g.oval(0, 0, 0.91, 0.91, ink, 0.67, 20);
+  g.oval(0, 0, 0.75, 0.75, 0xff8e33, 0.70, 20);
 }
 
 function scout(g) {
@@ -104,10 +140,20 @@ function armoredDisc(g, radius, color, hub, segments) {
     const center = (i + 0.5) * step;
     g.ring(0, 0, radius * 0.98, radius * 0.98, radius * 0.29, i % 2 ? gold : cream,
       0.17, center - step * 0.15, center + step * 0.15, 4);
+    const polar = (r, angle) => [Math.cos(angle) * radius * r, Math.sin(angle) * radius * r];
+    g.polygon([polar(0.49, center - step * 0.4), polar(0.72, center - step * 0.33),
+      polar(0.85, center), polar(0.69, center + step * 0.27), polar(0.54, center + step * 0.35)],
+      [ink, color, cream, color, ink], 0.20);
   }
   g.ring(0, 0, radius * 0.63, radius * 0.63, radius * 0.075, shadowGold, 0.22);
   g.oval(0, 0, radius * 0.53, radius * 0.53, darkTeal, 0.26, 22);
-  g.oval(0, radius * 0.07, radius * 0.37, radius * 0.31, hub, 0.30, 22);
+  for (let i = 0; i < 24; i++) {
+    const a = i * Math.PI / 12;
+    const b = (i + 1) * Math.PI / 12;
+    g.polygon([[-radius * 0.11, radius * 0.17, 0.32],
+      [radius * 0.42 * Math.cos(a), radius * 0.40 * Math.sin(a), 0.28],
+      [radius * 0.42 * Math.cos(b), radius * 0.40 * Math.sin(b), 0.28]], [hub, darkTeal, darkTeal]);
+  }
   g.oval(-radius * 0.11, radius * 0.19, radius * 0.13, radius * 0.055, ivory, 0.33, 14);
 }
 
@@ -130,7 +176,7 @@ function spindle(g) {
   g.roundBox(0, -2.6, 5.0, 5.6, 1.05, darkRed, 0.01);
   for (const side of [-1, 1]) nacelle(g, side * 2.45, 0.0, 1.1, 5.0, red);
   fuselage(g, 2.21, 8.6, red);
-  g.oval(0, 0.3, 1.98, 1.98, ink, 0.60, 24);
+  g.oval(0, 0.3, 1.98, 1.98, ink, 0.63, 24);
   g.ring(0, 0.3, 1.82, 1.82, 0.40, gold, 0.64, 0, 2 * Math.PI, 24);
   g.roundBox(0, 0.94, 0.54, 1.82, 0.25, cream, 0.67);
   g.oval(0, 0.3, 0.75, 0.73, ivory, 0.70, 16);
@@ -166,6 +212,9 @@ function cruiser(g) {
   mirror(g, [[5.7, 2.78], [8.36, 3.20], [10.11, -2.58], [8.62, -2.78]], cream, 0.17);
   for (const side of [-1, 1]) {
     const x = side * 8;
+    const deck = [[9.6, 2.6], [10.9, 2.5], [13, 0.75], [12.8, -0.72], [11.25, -2.10], [10.3, -2.22]];
+    g.polygon(deck.map(([u, v]) => [u * side, v]), [cream, red, darkRed, ink, darkRed, orange], 0.19);
+    for (const y of [-0.64, -0.05, 0.54]) g.rect(side * 11.5 - 0.68, y, 1.36, 0.18, ink, 0.22);
     g.roundBox(x, 0.28, 1.82, 3.96, 0.51, darkRed, 0.22);
     g.roundBox(x, 0.68, 1.24, 2.69, 0.42, gold, 0.25);
     g.oval(x, -0.36, 0.45, 0.45, 0xff9653, 0.29, 14);
@@ -191,6 +240,10 @@ function fortress(g) {
   g.roundBox(0, 0, 19.5, 11.5, 1.42, red, 0.09);
   for (const side of [-1, 1]) {
     const x = side * 7.6;
+    for (const end of [-1, 1]) {
+      const brace = [[2.1, 5.55], [5.35, 5.55], [6.8, 3.75], [5.0, 2.35], [3.65, 3.64]];
+      g.polygon(brace.map(([u, v]) => [u * side, v * end]), [cream, red, darkRed, ink, orange], 0.14);
+    }
     g.roundBox(x, 0, 4.42, 10.8, 1.04, orange, 0.15);
     g.roundBox(x, 0, 4.47, 1.46, 0.28, cream, 0.20);
     for (const y of [-3.21, 3.21]) {
@@ -206,7 +259,8 @@ function fortress(g) {
     const angle = turn * Math.PI / 2;
     const cos = Math.cos(angle);
     const sin = Math.sin(angle);
-    g.polygon(blade.map(([x, y]) => [x * cos - y * sin, x * sin + y * cos]), cream, 0.43);
+    g.polygon(blade.map(([x, y]) => [x * cos - y * sin, x * sin + y * cos]),
+      [shadowGold, cream, ivory, gold, shadowGold, 0xaf6031, ink], 0.43);
   }
   g.oval(0, 0, 1.41, 1.41, shadowGold, 0.47, 24);
   g.oval(0, 0, 1.04, 1.04, gold, 0.51, 20);

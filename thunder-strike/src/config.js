@@ -1,4 +1,4 @@
-export const APP_VERSION = '1.4.0';
+export const APP_VERSION = '1.5.0';
 export const RECORD_FORMAT_VERSION = 1;
 export const SETTINGS_FORMAT_VERSION = 1;
 
@@ -86,10 +86,10 @@ export const WEAPONS = {
 };
 
 export const RESOURCE_RECIPES = {
-  geometry: 3,
+  geometry: 4,
   starfield: 1,
-  skyChart: 1,
-  nebula: 1,
+  skyChart: 2,
+  nebula: 2,
 };
 
 export const RESOURCE_SPEC = {

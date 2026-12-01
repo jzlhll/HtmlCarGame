@@ -52,8 +52,15 @@ function drawPlanet(ctx, x, y, radius, kind, palette, random) {
   ctx.translate(x, y);
   ctx.scale(radius, radius);
   ctx.rotate(-0.28);
+  const air = ctx.createRadialGradient(0, 0, 0.96, 0, 0, 1.10);
+  air.addColorStop(0, palette[0] + '73');
+  air.addColorStop(0.36, palette[1] + '35');
+  air.addColorStop(1, palette[1] + '00');
+  ctx.fillStyle = air;
+  ctx.fillRect(-1.1, -1.1, 2.2, 2.2);
   function rings(start, end) {
-    for (const [width, band, color] of [[1.76, 0.10, palette[1]], [1.62, 0.035, palette[0]]]) {
+    for (const [width, band, color] of [[1.79, 0.025, palette[0]], [1.72, 0.086, palette[1]],
+      [1.59, 0.05, palette[0]], [1.48, 0.021, palette[1]]]) {
       ctx.beginPath();
       ctx.ellipse(0, 0, width, width * 0.27, 0, start, end);
       ctx.strokeStyle = color;
@@ -82,11 +89,33 @@ function drawPlanet(ctx, x, y, radius, kind, palette, random) {
       ctx.ellipse(cx, cy, size, size * 0.73, -0.3, 0, tau);
       ctx.fillStyle = '#08122536';
       ctx.fill();
-      ctx.strokeStyle = '#d1c9bd30';
-      ctx.lineWidth = 0.016;
+      ctx.beginPath();
+      ctx.ellipse(cx, cy, size, size * 0.73, -0.3, 0.14, Math.PI * 0.96);
+      ctx.strokeStyle = '#e3cbb880';
+      ctx.lineWidth = 0.024;
       ctx.stroke();
     }
   } else {
+    if (kind === 'ocean') {
+      // 先绘制不规则海岸，再用连续云带覆盖陆架和海面。
+      for (const [cx, cy, size] of [[-0.49, -0.35, 0.43], [0.30, 0.12, 0.34], [-0.58, 0.63, 0.20]]) {
+        ctx.beginPath();
+        for (let i = 0; i < 36; i++) {
+          const a = tau * i / 36;
+          const coast = size * (0.82 + 0.19 * Math.sin(a * 3 + cx * 7) + 0.12 * Math.cos(a * 7));
+          const px = cx + Math.cos(a) * coast;
+          const py = cy + Math.sin(a) * coast * 0.72;
+          if (i === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+        ctx.closePath();
+        ctx.fillStyle = '#6f9c8fbb';
+        ctx.fill();
+        ctx.strokeStyle = '#a9bea657';
+        ctx.lineWidth = 0.024;
+        ctx.stroke();
+      }
+    }
     for (let i = 0; i < 12; i++) {
       const latitude = (i - 5.5) * 0.16;
       ctx.beginPath();
@@ -97,6 +126,13 @@ function drawPlanet(ctx, x, y, radius, kind, palette, random) {
       ctx.stroke();
     }
   }
+  const night = ctx.createLinearGradient(-0.6, -0.4, 0.9, 0.55);
+  night.addColorStop(0, '#09132600');
+  night.addColorStop(0.46, '#09132605');
+  night.addColorStop(0.69, '#09132677');
+  night.addColorStop(1, '#091326ce');
+  ctx.fillStyle = night;
+  ctx.fillRect(-1, -1, 2, 2);
   ctx.restore();
   ctx.beginPath();
   ctx.arc(0, 0, 0.99, Math.PI, Math.PI * 1.64);
