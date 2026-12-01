@@ -1,3 +1,4 @@
+import { stationWord } from './expedition.js';
 import { WORLD,PLAYER,WORDS,LETTERS,UNDO,SHELLS,ENEMIES,LEVELS,BOSSES,SUPPLIES,REVIEW,CHOICES,levelMode,combatTiming,ASSEMBLY } from './config.js';
 import { createSpellingChoice } from './spelling-choice.js';
 import { questionTypeBag } from './question-types.js';
@@ -40,9 +41,12 @@ export class Game {
     const ids=retry&&wordIds?wordIds:saved?.wordIds,valid=Array.isArray(ids)&&ids.length===LEVELS.wordCount&&new Set(ids).size===LEVELS.wordCount&&ids.every(id=>entriesById.get(id)?.libraryId===this.storage.libraryId);
     if(!valid)saved=null;
     this.level=level;this.mode=this.storage.modeForLevel(level,this.touchMode);this.choiceOnly=this.touchMode;this.assembly=null;this.libraryId=this.storage.libraryId;this.timing=combatTiming(this.libraryId);this.seed=saved?.seed??seed;this.random=createRandom(this.seed);this.questionRandom=createRandom(this.seed^0x43484F49);this.spellingRandom=createRandom(this.seed^0x5350454C);this.questionBag=[];this.choiceModes=[];this.wordBlanks=new WordBlanks(createRandom(this.seed^0x424C414E));
-    this.roster=valid?ids.map(id=>entriesById.get(id)):new Vocabulary(createRandom(this.seed),this.storage).select(LEVELS.wordCount);
+    const selector=new Vocabulary(createRandom(this.seed),this.storage);
+    this.roster=valid?ids.map(id=>entriesById.get(id)):selector.select(LEVELS.wordCount,stationWord(level));
+    this.reviewIds=valid?(saved?.reviewIds||[]):selector.reviewIds;
+    this.recall=valid?{...saved?.recall}:{};
     this.vocabulary=new Vocabulary(this.random,this.storage,this.roster);this.sessionId=saved?.id||globalThis.crypto?.randomUUID?.()||Date.now()+'-'+Math.random();
-    this.storage.saveLevel({...saved,id:this.sessionId,accountId:this.storage.account.id,libraryId:this.libraryId,level,mode:this.mode,seed:this.seed,wordIds:this.roster.map(entry=>entry.id),status:'prepared',createdAt:saved?.createdAt||Date.now(),runCount:saved?.runCount||0});
+    this.storage.saveLevel({...saved,id:this.sessionId,accountId:this.storage.account.id,libraryId:this.libraryId,level,mode:this.mode,seed:this.seed,reviewIds:this.reviewIds,recall:this.recall,wordIds:this.roster.map(entry=>entry.id),status:'prepared',createdAt:saved?.createdAt||Date.now(),runCount:saved?.runCount||0});
     this.state='preview';this.storage.selectLevel(level);return this.roster;
   }
   start(seed){
@@ -259,7 +263,7 @@ export class Game {
     for(const crate of [...this.supplies,...this.supplyQueue])this.creditRewardCrate(crate);
     this.supplies=this.supplies.filter(crate=>!crate.auto);this.supplyQueue=this.supplyQueue.filter(crate=>!crate.auto);
     this.input?.clear();this.projectiles.clear();this.audio.stop();this.displayCollected={...this.collected};this.collections=[];
-    const total=this.records.length,mistakes=this.records.filter(row=>row.kind!=='correct');this.result={id:this.runId,accountId:this.storage.account.id,libraryId:this.libraryId,sessionId:this.sessionId,roster:this.roster.map(entry=>entry.id),mode:this.mode,durationSeconds:this.assembly?ASSEMBLY.stageSeconds.reduce((total,seconds)=>total+seconds,0)*ASSEMBLY.roundsPerStage:this.timing.durationSeconds,outcome:'won',recapPending:true,reason,level:this.level,time:Date.now(),score:this.score,ammo:this.ammo,elapsed:this.elapsed,correct:this.correct,wrong:this.wrong,incomplete:this.missed,total,uniqueWords:new Set(this.records.map(row=>row.wordId)).size,rosterCount:this.roster.length,accuracy:total?this.correct/total:null,collected:{...this.collected},records:[...this.records],mistakes};
+    const total=this.records.length,mistakes=this.records.filter(row=>row.kind!=='correct');this.result={id:this.runId,accountId:this.storage.account.id,libraryId:this.libraryId,sessionId:this.sessionId,roster:this.roster.map(entry=>entry.id),recall:{...this.recall},mode:this.mode,durationSeconds:this.assembly?ASSEMBLY.stageSeconds.reduce((total,seconds)=>total+seconds,0)*ASSEMBLY.roundsPerStage:this.timing.durationSeconds,outcome:'won',newStation:this.level>=this.storage.progress.unlocked,recapPending:true,reason,level:this.level,time:Date.now(),score:this.score,ammo:this.ammo,elapsed:this.elapsed,correct:this.correct,wrong:this.wrong,incomplete:this.missed,total,uniqueWords:new Set(this.records.map(row=>row.wordId)).size,rosterCount:this.roster.length,accuracy:total?this.correct/total:null,collected:{...this.collected},records:[...this.records],mistakes};
     this.words=[];this.enemies=[];this.enemyQueue=[];this.supplies=[];this.supplyQueue=[];
     this.reviewRemaining=new Set(mistakes.map(row=>row.wordId)).size*REVIEW.secondsPerWord;this.state=this.reviewRemaining?'review':'recap';this.storage.saveReview(this.result,this.reviewRemaining);this.savePromise=this.storage.saveSession(this.result);
   }

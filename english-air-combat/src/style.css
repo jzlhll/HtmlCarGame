@@ -640,3 +640,81 @@ body:has(.assembly-mode:not([hidden])) .storage-notice{top:56px;bottom:auto;max-
 #assembly-mode[data-intro="true"] .meaning-cannon{visibility:hidden}
 @media(max-width:719px){#assembly-mode .collector-meaning{font-size:14px}#assembly-mode .nova-fragment.attached{font-size:var(--assembled-font,26px)}#assembly-mode .enemy-word{font-size:18px}#assembly-mode .attached-meaning{font-size:13px}#assembly-mode .cannon-dock{height:120px}#assembly-mode .ammo-caption{font-size:16px}}
 @media(orientation:landscape) and (max-height:500px){#assembly-mode .cannon-dock{height:94px}#assembly-mode .cannon-pivot{height:60px;width:90px;bottom:12px}#assembly-mode .ammo-caption{font-size:14px}}
+
+.home-voyage,.voyage-nav,.voyage-paging,.radio-controls,.voyage-heading{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.home-voyage{margin:8px auto 0;justify-content:center}
+.home-voyage .text-button{min-height:36px;color:var(--cyan)}
+#home-station{display:block;margin:2px 0 0;color:#b1c1cd;font-size:10px}
+.dialog-card:is([data-mode=expedition],[data-mode=hangar],[data-mode=rescue],[data-mode=rescue-return]){width:min(600px,100%);overflow-y:auto}
+.dialog-card[data-mode=result]{width:min(470px,100%);overflow-y:auto}
+.dialog-card[data-mode=result] h2{margin-bottom:6px}
+.dialog-card[data-mode=result] .dialog-actions{margin-top:16px}
+.route-chart{display:block;width:100%;height:auto;background:radial-gradient(ellipse at 50% 60%,#173548 0,transparent 75%);border-block:1px solid var(--line)}
+.route-line{fill:none;stroke:#38495c;stroke-width:1.5;stroke-dasharray:.04 .035}
+.route-line.charted{stroke:#8ce8d5;stroke-dasharray:none;stroke-width:2}
+.route-line.arriving{stroke-dasharray:1;animation:route-arrival 1.7s linear both}
+@keyframes route-arrival{from{stroke-dashoffset:1}to{stroke-dashoffset:0}}
+.star-node circle{fill:#263648;stroke:#66778c}
+.star-node.charted circle{fill:#b0f0e1;stroke:#85ccbe}
+.star-node.current circle{stroke:#ffe8a3;stroke-width:3}
+.star-node text{font:10px system-ui;text-anchor:middle;fill:#acbccc}
+.arrival-plane{fill:#ffdfa0;stroke:#604631;stroke-width:.7}
+.arrival-name{font-weight:650;color:#c6f2ea}
+.arrival-name small{display:block;margin-top:4px;font-size:12px;color:#b0c3cc;font-weight:400}
+.voyage-reward,.voyage-heading strong{color:#ffe2a0}
+.voyage-nav{border-top:1px solid var(--line);margin-top:16px;padding-top:14px}
+.voyage-paging{margin-block:8px}
+.signal-list{display:grid;gap:6px;margin-top:14px}
+.signal-locked{font-size:13px;padding:9px 12px;color:#a3b5bd}
+.voyage-heading h2{margin:0}
+.hangar-fleet,.rescue-targets{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:18px 0}
+.hangar-ship{text-align:center;padding:10px 4px;background:linear-gradient(145deg,#1c3549,#10202e);border:1px solid #324a5b;border-radius:12px}
+.wing-art{display:block;width:64px;height:auto;margin:auto}
+.hangar-ship h3{margin:5px 0 8px;font-size:16px}
+.hangar-ship.undiscovered .wing-art{filter:grayscale(1) brightness(.65)}
+.hangar-ship small,.finish-options small{font-size:11px;color:#c1cdd8}
+.hangar-ship button,.finish-options button,.signal-list button,.voyage-nav button,.voyage-paging button,.radio-controls button{min-height:44px;padding:7px 11px;justify-content:center}
+.finish-options{margin:12px 0 0;padding:0;border:0;display:flex;gap:6px;flex-wrap:wrap}
+.finish-options legend{font-size:13px;color:var(--muted);margin-bottom:6px}
+.finish-options button{display:flex;align-items:center;gap:5px}
+.finish-options i{width:10px;height:10px;border-radius:50%;background:var(--swatch)}
+.radio-controls{justify-content:flex-start}
+.rescue-targets button{display:grid;place-items:center;gap:5px;padding:12px 2px;min-height:74px}
+.rescue-targets svg{display:block;width:50px;height:42px;color:#9ee5d8}
+.radio-feedback{min-height:1.5em}
+.rescue-formation{height:130px;position:relative;background:radial-gradient(ellipse,#1e414e,transparent 72%)}
+.rescue-formation .wing-art{position:absolute;left:48%;top:6%;width:50px}
+.rescue-formation .wing-art+svg{left:36%;top:35%;width:36px}
+.rescue-formation:not(.still) .wing-art+svg{animation:join-formation 1.8s ease-out both}
+@keyframes join-formation{from{transform:translate(-55px,36px) rotate(-24deg);opacity:0}to{transform:none;opacity:1}}
+#wing-companion{position:absolute;left:0;top:0;z-index:2;pointer-events:none;width:48px;line-height:0}
+#wing-companion svg{width:100%}
+body[data-choice-only=true] #wing-companion{left:auto;top:auto;right:12px;bottom:10px;width:34px;transform:none!important}
+.assembly-clock .wing-art{display:inline-block;width:26px;height:32px;margin-right:8px;vertical-align:middle}
+@media(prefers-reduced-motion:reduce){.route-line.arriving,.rescue-formation .wing-art{animation:none!important}.arrival-plane{display:none}}
+
+#voyage-map{display:grid;grid-template-columns:66px auto;align-items:center;gap:0 7px;text-align:left}
+#home-chart{grid-row:span 2;margin:0;pointer-events:none}
+#home-chart .route-chart{border:0}
+#home-chart .star-node text{display:none}
+.hangar-income{color:#bdcbd0;font-size:13px}
+body[data-touch="true"] .assembly-clock:has(.wing-art){flex-direction:row;align-items:center;gap:3px}
+body[data-touch="true"] .assembly-clock .wing-art{width:20px;margin:0}
+
+.dialog-card[data-mode=result] .arrival-chart-link{display:block;width:100%;border:0;padding:0;background:none;color:var(--cyan);text-align:right}
+.arrival-chart-link small{display:inline-block;margin-top:4px;font-size:11px}
+
+.chart-directory{display:flex;align-items:center;gap:8px;margin-bottom:12px;font-size:13px}
+.chart-directory select{max-width:76%;min-height:40px;border:1px solid var(--line);border-radius:5px;background:var(--panel);color:var(--text)}
+.recall-form{display:grid;gap:10px;text-align:center;justify-items:center}
+.recall-form strong{font-size:clamp(18px,3vw,28px)}
+.recall-form input,.recall-output{display:block;width:min(280px,100%);min-height:42px;padding:8px;border:1px solid #6f999e;border-radius:6px;color:var(--text);background:var(--bg);text-align:center;font:20px ui-monospace,monospace}
+.recall-pieces,.recall-actions{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:6px}
+.recall-form button{min-height:44px}
+.preview-card .recall-feedback{font-size:13px;color:var(--cyan)}
+
+.chart-stations{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));list-style:none;padding:0;gap:6px;margin:12px 0}
+.chart-stations li{font-size:13px;color:var(--muted)}
+.chart-stations li.reached{color:var(--cyan)}
+.chart-stations small{padding-right:5px;font-variant-numeric:tabular-nums}
+@media(max-width:420px){.chart-stations{grid-template-columns:repeat(2,minmax(0,1fr))}}

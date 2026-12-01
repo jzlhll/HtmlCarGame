@@ -1,7 +1,10 @@
+import { recallPieces } from './recall.js';
 import { LEVELS,LEARNING,REVIEW,HOME,WORDS,CHOICES,ASSEMBLY,SUPPLIES,BOSSES,RENDERING,WORD_CARDS,combatTiming } from './config.js';
 import { VOCABULARY, VOCABULARIES, getVocabulary } from './vocabulary-data.js';
 import { APP_VERSION } from './version.js';
 import { AssemblyView } from './assembly-view.js';
+import { ExpeditionView,arrivalMarkup,homeChart } from './expedition-view.js';
+import { stationName,craft,shipArt } from './expedition.js';
 import { Speech } from './speech.js';
 import { recapMarkup,groupRecap } from './recap.js';
 const $=id=>document.getElementById(id);
@@ -24,6 +27,9 @@ export function formatTime(seconds){const value=Math.max(0,Math.ceil(seconds));r
 export class UI {
   constructor(game,storage,audio,{touchMode}={}){
     Object.assign(this,{game,storage,audio,shownState:'',dialogMode:'',returnState:'menu',noticeTimer:null,seed:null,historyPage:0,historyWordId:null,launching:false,resettingLearning:false,accountBusy:false,accountMode:'',accountReturnState:'menu',draftName:null,pendingAccountId:null});this.speech=new Speech(text=>this.notice(text));this.pendingReview=!!storage.review;this.refreshHeroWord();
+    this.expedition=new ExpeditionView(this);
+    $('voyage-map').onclick=()=>this.expedition.open('map');
+    $('voyage-hangar').onclick=()=>this.expedition.open('hangar');
     this.assemblyView=new AssemblyView($('assembly-mode'),game,()=>this.render());
     this.pointerMedia=matchMedia('(pointer: coarse)');this.game.touchMode=touchMode??this.pointerMedia.matches;document.body.dataset.touch=String(this.game.touchMode);this.pointerMedia.addEventListener('change',()=>{this.game.touchMode=touchMode??this.pointerMedia.matches;document.body.dataset.touch=String(this.game.touchMode);this.renderKey='';this.render();});
     $('render-quality').innerHTML=Object.entries(RENDERING.qualities).map(([value,quality])=>'<option value="'+value+'">'+quality.label+'</option>').join('');$('render-quality').value=storage.settings.renderQuality;
@@ -35,8 +41,12 @@ export class UI {
     $('volume').oninput=event=>{storage.saveSettings({volume:Number(event.target.value)});this.audio.syncVolume();this.render();};$('reduced-motion').onchange=event=>{storage.saveSettings({reducedMotion:event.target.checked});this.invalidate?.();};
     $('dialog-content').addEventListener('click',event=>{if(game.state==='review')return;const button=event.target.closest('[data-action]');if(button)this.handle(button.dataset.action,button.dataset);});
     $('home-accounts').addEventListener('click',event=>{const button=event.target.closest('[data-action]');if(button)this.handle(button.dataset.action,button.dataset);});
+    $('dialog-content').addEventListener('submit',event=>{
+      if(!event.target.matches('.recall-form'))return;
+      event.preventDefault();this.answerRecall(false);
+    });
     $('home-accounts').addEventListener('submit',event=>{const form=event.target.closest('form[data-account-form]');if(!form)return;event.preventDefault();if(!this.accountBusy)this.saveAccountName(form);});
-    $('dialog-content').addEventListener('pointerdown',event=>{if(this.dialogMode==='preview'&&!event.target.closest('button'))this.swipeStart={x:event.clientX,y:event.clientY};});
+    $('dialog-content').addEventListener('pointerdown',event=>{if(this.dialogMode==='preview'&&!event.target.closest('button,input,form'))this.swipeStart={x:event.clientX,y:event.clientY};});
     $('dialog-content').addEventListener('pointerup',event=>{if(!this.swipeStart)return;const dx=event.clientX-this.swipeStart.x,dy=event.clientY-this.swipeStart.y;this.swipeStart=null;if(Math.abs(dx)>45&&Math.abs(dx)>Math.abs(dy)*1.2)this.previewPage(dx<0?1:-1);});
     $('dialog-content').addEventListener('pointercancel',()=>{this.swipeStart=null;});
     document.addEventListener('click',event=>{if(game.state==='review'&&this.dialogMode!=='recap'||this.pendingReview||this.resettingLearning||this.accountBusy){event.preventDefault();event.stopImmediatePropagation();}},true);
@@ -96,12 +106,42 @@ export class UI {
   }
   begin(){if(this.game.state==='review'||['preparing','prepareFailed'].includes(this.game.state))return;if(!this.storage.account){this.accounts();return;}const saved=this.storage.currentLevel();this.preview(saved&&saved.status!=='completed'?saved.level:this.storage.progress.selected);}
   preview(level=this.game.level,retry=false){
-    if(this.game.state==='review')return;if(!this.storage.account){this.accounts();return;}this.speech.stop();this.game.prepareLevel(level,this.seed===null?Date.now():this.seed+level-1,{retry,wordIds:retry?this.game.result?.roster:null,sessionId:retry?this.game.result?.sessionId:null});this.previewIndex=0;this.previewSeen=new Set([0]);
-    const cards=this.game.roster.map((entry,index)=>'<article class="preview-card" data-density="'+wordCardDensity(entry)+'" aria-label="第 '+(index+1)+' 个单词">'+wordCardMarkup(entry)+'</article>').join('');
-    this.dialog('preview','<div class="preview-heading"><h2>认识本关的单词</h2><span class="eyebrow">第 '+level+' 关 · '+(this.game.mode==='assembly'?'超新星爆发与护航瞄准':this.game.choiceOnly?'点选挑战':'空战')+' · '+escape(this.storage.library.label)+' · 词汇预习</span></div><div class="preview-indicators"><div class="preview-dots" id="preview-dots">'+this.game.roster.map((_,i)=>'<button data-action="preview-index" data-index="'+i+'" aria-label="第 '+(i+1)+' 页"></button>').join('')+'</div><p class="page-counter" id="preview-counter"></p></div><div class="preview-window"><div class="preview-track" id="preview-track">'+cards+'</div></div><div class="preview-controls"><button class="secondary-button" data-action="preview-prev">← 上一个</button><button id="preview-speak" class="pronounce" data-action="preview-speak">▶ 朗读</button><button class="secondary-button" data-action="preview-next">下一个 →</button></div><div class="dialog-actions"><button id="preview-start" class="primary-button" data-action="launch" disabled>开始第 '+level+' 关 ↗</button><button class="secondary-button" data-action="home">返回首页</button></div>');this.updatePreview();this.render();if(!this.storage.available)this.notice(this.storage.warning);
+    if(this.game.state==='review')return;if(!this.storage.account){this.accounts();return;}this.speech.stop();this.game.prepareLevel(level,this.seed===null?Date.now():this.seed+level-1,{retry,wordIds:retry?this.game.result?.roster:null,sessionId:retry?this.game.result?.sessionId:null});this.previewIndex=0;this.previewSeen=new Set();
+    const fleet=this.storage.expedition,wing=craft.find(ship=>ship.id===fleet?.active);
+    $('wing-companion').innerHTML=wing?shipArt(wing,fleet):'';
+    this.assemblyView.wingMarkup=$('wing-companion').innerHTML;
+    const cards=this.game.roster.map((entry,index)=>'<article class="preview-card" data-density="'+wordCardDensity(entry)+'" aria-label="第 '+(index+1)+' 个单词">'+this.previewCard(entry)+'</article>').join('');
+    this.dialog('preview','<div class="preview-heading"><h2>认识本关的单词</h2><span class="eyebrow">第 '+level+' 关 · '+stationName(level)+' · '+(this.game.mode==='assembly'?'超新星爆发与护航瞄准':this.game.choiceOnly?'点选挑战':'空战')+' · '+escape(this.storage.library.label)+' · 词汇预习</span></div><div class="preview-indicators"><div class="preview-dots" id="preview-dots">'+this.game.roster.map((_,i)=>'<button data-action="preview-index" data-index="'+i+'" aria-label="第 '+(i+1)+' 页"></button>').join('')+'</div><p class="page-counter" id="preview-counter"></p></div><div class="preview-window"><div class="preview-track" id="preview-track">'+cards+'</div></div><div class="preview-controls"><button class="secondary-button" data-action="preview-prev">← 上一个</button><button id="preview-speak" class="pronounce" data-action="preview-speak">▶ 朗读</button><button class="secondary-button" data-action="preview-next">下一个 →</button></div><div class="dialog-actions"><button id="preview-start" class="primary-button" data-action="launch" disabled>开始第 '+level+' 关 ↗</button><button class="secondary-button" data-action="home">返回首页</button></div>');this.updatePreview();this.render();if(!this.storage.available)this.notice(this.storage.warning);
   }
-  previewPage(delta){if(this.dialogMode!=='preview')return;this.previewIndex=Math.max(0,Math.min(this.game.roster.length-1,this.previewIndex+delta));this.previewSeen.add(this.previewIndex);this.speech.stop();this.updatePreview();}
-  updatePreview(){const count=this.game.roster.length;$('preview-speak').setAttribute('aria-label','播放 '+this.game.roster[this.previewIndex].word);[...$('preview-track').children].forEach((card,index)=>{card.inert=index!==this.previewIndex;card.setAttribute('aria-hidden',String(index!==this.previewIndex));});$('preview-track').style.transform='translateX(-'+this.previewIndex*100+'%)';[...$('preview-dots').children].forEach((button,index)=>{button.classList.toggle('active',index===this.previewIndex);button.setAttribute('aria-current',index===this.previewIndex?'page':'false');});$('preview-counter').textContent=(this.previewIndex+1)+'/'+count;$('preview-start').disabled=this.previewSeen.size<count;}
+  previewCard(entry){
+    const answer=this.game.recall[entry.id];
+    if(!this.game.reviewIds.includes(entry.id)||answer){
+      const feedback=answer?'<p class="recall-feedback">'+(answer.correct?'拼写正确':'规范拼写')+'</p>':'';
+      return feedback+wordCardMarkup(entry);
+    }
+    const pieces=recallPieces(entry.word);
+    const input=this.game.choiceOnly
+      ? '<output class="recall-output" aria-live="polite"></output><div class="recall-pieces">'+pieces.map(piece=>'<button type="button" class="secondary-button" data-action="recall-piece" data-piece="'+escape(piece)+'">'+escape(piece)+'</button>').join('')+'<button type="button" class="text-button" data-action="recall-clear">重排</button></div>'
+      : '<input name="spelling" aria-label="输入英文拼写" autocomplete="off" autocapitalize="off" spellcheck="false" required>';
+    return '<form class="recall-form"><p>到期复习 · 回想英文拼写</p><strong>'+escape(entry.meaning)+'</strong>'+input+'<div class="recall-actions"><button class="primary-button" type="submit">核对拼写</button><button class="text-button" type="button" data-action="recall-pass">想不起来</button></div></form>';
+  }
+  answerRecall(pass){
+    if(this.dialogMode!=='preview')return;
+    const entry=this.game.roster[this.previewIndex],session=this.storage.currentLevel();
+    const card=$('preview-track').children[this.previewIndex],form=card.querySelector('.recall-form');
+    if(!form||session?.id!==this.game.sessionId||this.game.recall[entry.id])return;
+    const spelling=(form.elements.spelling?.value??form.querySelector('output')?.textContent??'').trim();
+    if(!pass&&!spelling){this.notice('请先填写拼写，或选择“想不起来”');return;}
+    this.game.recall[entry.id]={correct:!pass&&spelling.toLowerCase()===entry.word.toLowerCase(),method:pass?'pass':this.game.choiceOnly?'pieces':'typing',time:Date.now()};
+    this.storage.saveLevel({...session,recall:{...this.game.recall}});
+    card.innerHTML=this.previewCard(entry);this.updatePreview();$('preview-next').focus();
+  }
+  previewPage(delta){if(this.dialogMode!=='preview')return;this.previewIndex=Math.max(0,Math.min(this.game.roster.length-1,this.previewIndex+delta));this.speech.stop();this.updatePreview();}
+  updatePreview(){const count=this.game.roster.length,entry=this.game.roster[this.previewIndex];
+    const concealed=this.game.reviewIds.includes(entry.id)&&!this.game.recall[entry.id];
+    if(!concealed)this.previewSeen.add(this.previewIndex);
+    $('preview-speak').disabled=concealed;
+    $('preview-speak').setAttribute('aria-label',concealed?'回忆后可朗读':'播放 '+entry.word);[...$('preview-track').children].forEach((card,index)=>{card.inert=index!==this.previewIndex;card.setAttribute('aria-hidden',String(index!==this.previewIndex));});$('preview-track').style.transform='translateX(-'+this.previewIndex*100+'%)';[...$('preview-dots').children].forEach((button,index)=>{button.classList.toggle('active',index===this.previewIndex);button.setAttribute('aria-current',index===this.previewIndex?'page':'false');});$('preview-counter').textContent=(this.previewIndex+1)+'/'+count;$('preview-start').disabled=this.previewSeen.size<count;}
   async launch(){
     if(this.launching||this.game.state!=='preview'||this.previewSeen.size<this.game.roster.length)return;this.launching=true;const roster=this.game.roster;this.speech.stop();
     try{await this.game.savePromise;if(this.game.state!=='preview'||this.game.roster!==roster)return;this.closeDialog();this.audio.unlock();this.game.start();if(this.game.assembly)this.assemblyView.prepare(this.game.assembly);this.render();}finally{this.launching=false;}
@@ -145,7 +185,7 @@ export class UI {
   }
   result(){
     const r=this.game.result;if(!r)return;this.speech.stop();
-    this.dialog('result','<span class="eyebrow">第 '+r.level+' 关</span><h2>恭喜通关！</h2><div class="dialog-actions"><button class="secondary-button" data-action="restart">重玩本关</button><button class="primary-button" data-action="next-level">第 '+(r.level+1)+' 关 ↗</button></div>');
+    this.dialog('result','<span class="eyebrow">第 '+r.level+' 关</span><h2>恭喜通关！</h2>'+arrivalMarkup(r,this.storage.settings)+'<div class="dialog-actions"><button class="secondary-button" data-action="restart">重玩本关</button><button class="primary-button" data-action="next-level">第 '+(r.level+1)+' 关 ↗</button></div>');
   }
   updateReview(){
     if(this.dialogMode!=='recap'||!$('review-timer'))return;
@@ -181,6 +221,21 @@ export class UI {
   }
   handle(action,data={}){
     if(this.game.state==='review'||this.resettingLearning||this.accountBusy)return;
+    if(action.startsWith('recall-')&&this.dialogMode==='preview'){
+      const form=$('preview-track').children[this.previewIndex].querySelector('.recall-form');
+      if(!form)return;
+      if(action==='recall-pass'){this.answerRecall(true);return;}
+      const output=form.querySelector('output');
+      if(!output)return;
+      const buttons=[...form.querySelectorAll('[data-piece]')];
+      if(action==='recall-clear'){output.textContent='';for(const button of buttons)button.disabled=false;}
+      if(action==='recall-piece'){
+        const button=buttons.find(item=>item.dataset===data);
+        if(button&&!button.disabled){output.textContent+=button.dataset.piece;button.disabled=true;}
+      }
+      return;
+    }
+    if(action.startsWith('voyage-')){this.expedition.handle(action.slice(7),data);return;}
     if(action==='account-new')this.newAccount();else if(action==='account-draft-cancel'){this.draftName=null;this.accounts();}else if(action==='account-select')this.confirmAccount(data.id);else if(action==='account-cancel')this.accounts();else if(action==='account-login')this.loginAccount();else if(action==='account-return')this.returnFromAccounts();else if(action==='history-reset')this.confirmLearningReset();else if(action==='history-reset-cancel')this.history(this.historyPage);else if(action==='history-reset-confirm')this.resetLearning();else if(action==='preview')this.preview(this.storage.progress.selected);else if(action==='launch')this.launch();else if(action==='preview-prev')this.previewPage(-1);else if(action==='preview-next')this.previewPage(1);else if(action==='preview-index'){this.previewPage(Number(data.index)-this.previewIndex);}else if(action==='preview-speak'){if(this.dialogMode==='preview')this.speech.play(this.game.roster[this.previewIndex].word);}else if(action==='recap-continue'){if(this.game.state==='recap'){this.game.completeRecap();this.render();}}else if(action==='speak')this.speech.play(data.word);
     else if(action==='restart')this.preview(this.game.result.level,true);else if(action==='next-level')this.preview(this.game.result.level+1);else if(action==='resume'){this.closeDialog();this.audio.unlock();this.game.resume();this.render();}else if(action==='guide')this.instructions();else if(action==='end'){this.closeDialog();this.game.finish('ended');this.render();}else if(action==='home')this.home();else if(action==='reload')location.reload();else if(action==='history')this.history();else if(action==='history-prev')this.history(this.historyPage-1);else if(action==='history-next')this.history(this.historyPage+1);else if(action==='history-page')this.history(this.historyPage);else if(action==='attempts')this.attempts(data.id);else if(action==='attempts-prev')this.attempts(this.historyWordId,this.historyAttemptPage-1);else if(action==='attempts-next')this.attempts(this.historyWordId,this.historyAttemptPage+1);
     else if(action==='back'){if(this.returnState==='paused')this.pause();else if(this.returnState==='preview')this.preview(this.game.level);else if(this.returnState==='won')this.result();else this.home();}
@@ -188,14 +243,24 @@ export class UI {
   action(code){
     if(this.game.state==='review'||this.resettingLearning||this.accountBusy)return;if(this.accountMode==='accounts'){if(code==='Escape'){if(this.draftName!==null){this.draftName=null;this.accounts();}else this.returnFromAccounts();}return;}if(this.accountMode==='account-login'){if(code==='Escape')this.accounts();return;}if(this.dialogMode==='history-reset'){if(code==='Escape')this.history(this.historyPage);return;}if(this.dialogMode==='preview'){if(code==='ArrowLeft')this.previewPage(-1);else if(code==='ArrowRight')this.previewPage(1);else if(code==='Space'){if(this.previewSeen.size===this.game.roster.length)this.launch();else this.previewPage(1);}else if(code==='Escape')this.home();return;}
     if(this.dialogMode==='recap'){if(code==='Space')this.handle('recap-continue');return;}
+    if(['expedition','hangar','rescue','rescue-return'].includes(this.dialogMode)){
+      if(code==='Escape'){if(this.dialogMode.startsWith('rescue'))this.expedition.map();else this.expedition.leave();}
+      return;
+    }
     if(this.dialogMode==='result')return;
     if(['guide','vocabulary','history','attempts'].includes(this.dialogMode)){if(code==='Space'||code==='Escape')this.handle('back');return;}
     if(this.game.state==='menu'&&code==='Space')this.begin();else if(this.game.state==='playing'&&['Space','Escape'].includes(code)){this.game.pause();this.pause();this.render();}else if(this.game.state==='paused'&&code==='Space')this.handle('resume');
   }
   render(){
     this.audio.sync(['menu','preview','playing','instructions','tutorial'].includes(this.game.state)&&!document.hidden&&document.hasFocus());
-    this.invalidate?.();this.assemblyView.render();const g0=this.game,saved0=this.storage.currentLevel(),key=[g0.state,this.shownState,this.dialogMode,this.accountMode,this.accountBusy,this.storage.account?.id,this.storage.account?.name,this.storage.libraryId,this.storage.progress.selected,saved0?.id,saved0?.status,saved0?.level,g0.runId,Math.ceil(g0.remaining),Math.ceil(g0.reviewRemaining),g0.victoryRemaining!==null&&g0.victoryRemaining!==undefined,g0.score,g0.ammo,g0.correct,g0.wrong,g0.missed,g0.records.length,g0.displayCollected.heart,g0.displayCollected.star,g0.displayCollected.shell,g0.touchMode,g0.choiceOnly,this.storage.progress.firstMode].join('|');
+    this.invalidate?.();this.assemblyView.render();const g0=this.game,saved0=this.storage.currentLevel(),key=[g0.state,this.shownState,this.dialogMode,this.accountMode,this.accountBusy,this.storage.account?.id,this.storage.account?.name,this.storage.libraryId,this.storage.progress.selected,this.storage.expedition?.distance,saved0?.id,saved0?.status,saved0?.level,g0.runId,Math.ceil(g0.remaining),Math.ceil(g0.reviewRemaining),g0.victoryRemaining!==null&&g0.victoryRemaining!==undefined,g0.score,g0.ammo,g0.correct,g0.wrong,g0.missed,g0.records.length,g0.displayCollected.heart,g0.displayCollected.star,g0.displayCollected.shell,g0.touchMode,g0.choiceOnly,this.storage.progress.firstMode].join('|');
     if(this.renderKey===key)return;this.renderKey=key;
+    const distance=this.storage.expedition?.distance;
+    if(g0.state==='menu'&&distance!==undefined&&distance!==this.homeDistance){
+      this.homeDistance=distance;
+      put('home-station',stationName(distance));
+      $('home-chart').innerHTML=homeChart(distance);
+    }
     $('library-select').value=this.storage.libraryId;$('library-select').disabled=this.accountBusy||this.resettingLearning||this.game.state!=='menu';
     $('home-launch-controls').hidden=!!this.accountMode||!this.storage.account;for(const item of $('home-accounts').querySelectorAll('button,input'))item.disabled=this.accountBusy||g0.state==='preparing';$('home-accounts').hidden=!this.accountMode;const g=this.game,battle=['playing','paused','review','recap','won'].includes(g.state),locked=g.state==='review';$('menu').hidden=battle;$('battle-hud').hidden=g.mode==='assembly'||!battle||['review','recap','won'].includes(g.state);$('header-pause').hidden=!['playing','paused'].includes(g.state);put('timer',g.victoryRemaining!==null&&g.victoryRemaining!==undefined?String(Math.ceil(g.remaining)):formatTime(g.remaining));put('score',String(g.score).padStart(4,'0'));put('ammo',g.ammo);put('correct-count','✓ '+g.correct);
     put('live-correct','成功 '+g.correct+' 次');put('live-wrong','写错 '+g.wrong+' 次');put('live-incomplete','没写完 '+g.missed+' 次');

@@ -1,3 +1,4 @@
+import { sessionMemory } from './recall.js';
 import { getVocabulary } from './vocabulary-data.js';
 const NAME='english-air-combat-learning';
 function requestValue(request){return new Promise((resolve,reject)=>{request.onsuccess=()=>resolve(request.result);request.onerror=()=>reject(request.error);});}
@@ -27,7 +28,7 @@ export class LearningDB {
       const tx=this.db.transaction(['words','attempts','runs'],'readwrite'),done=completed(tx),runs=tx.objectStore('runs'),existing=runs.get(result.id),saved=[];
       existing.onsuccess=()=>{
         if(existing.result){for(const row of rows){const current=tx.objectStore('words').get(row.id);current.onsuccess=()=>{if(current.result)saved.push(current.result);};}return;}
-        for(const row of rows){const store=tx.objectStore('words'),current=store.get(row.id);current.onsuccess=()=>{let value=row;if(current.result){const delta={correct:0,wrong:0,incomplete:0};for(const record of result.records)if(record.wordId===row.id)delta[record.kind]++;value={...row,correct:current.result.correct+delta.correct,wrong:current.result.wrong+delta.wrong,incomplete:(current.result.incomplete||0)+delta.incomplete,last:Math.max(current.result.last||0,row.last||0)};}store.put(value);saved.push(value);};}
+        for(const row of rows){const store=tx.objectStore('words'),current=store.get(row.id);current.onsuccess=()=>{let value=row;if(current.result){const delta={correct:0,wrong:0,incomplete:0};for(const record of result.records)if(record.wordId===row.id)delta[record.kind]++;value={...row,memory:sessionMemory(current.result.memory,result,row.id),correct:current.result.correct+delta.correct,wrong:current.result.wrong+delta.wrong,incomplete:(current.result.incomplete||0)+delta.incomplete,last:Math.max(current.result.last||0,row.last||0)};}store.put(value);saved.push(value);};}
         for(const record of result.records)tx.objectStore('attempts').put(record);runs.put({id:result.id,accountId:this.accountId,libraryId:this.libraryId,level:result.level,time:result.time});
       };
       await done;return saved;

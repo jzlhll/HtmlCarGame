@@ -1,4 +1,6 @@
+import { sessionMemory } from './recall.js';
 import { AUDIO, SCORES, RENDERING, levelMode } from './config.js';
+import { loadExpedition,creditFlight } from './expedition.js';
 import { LearningDB } from './learning-db.js';
 import { DEFAULT_VOCABULARY_ID, getVocabulary } from './vocabulary-data.js';
 import { TEST_ACCOUNTS,validateAccountName,randomAccountName,newAccountId } from './accounts.js';
@@ -6,7 +8,7 @@ const PREFIX='english-air-combat:';
 const defaultSettings=()=>({volume:AUDIO.masterVolume,reducedMotion:false,renderQuality:RENDERING.defaultQuality});
 export class Storage {
   constructor(debug=false,preferredAccount=null){
-    this.debug=debug;this.available=true;this.warning='';this.account=null;this.prefix=null;this.profileCache=new Map();this.accountSettings=new Map();this.accountLibraries=new Map();this.wordMaps=new Map();this.libraryId=DEFAULT_VOCABULARY_ID;this.accountPrefix=null;this.pendingSave=Promise.resolve();
+    this.debug=debug;this.available=true;this.warning='';this.account=null;this.prefix=null;this.profileCache=new Map();this.expedition=null;this.accountSettings=new Map();this.accountLibraries=new Map();this.wordMaps=new Map();this.libraryId=DEFAULT_VOCABULARY_ID;this.accountPrefix=null;this.pendingSave=Promise.resolve();
     this.settings={volume:AUDIO.masterVolume,reducedMotion:false,renderQuality:RENDERING.defaultQuality};this.scores=[];this.learning={};this.progress={selected:1,unlocked:1};this.review=null;this.pendingRun=null;this.levelState={currentId:null,sessions:{}};this.savedRuns=new Set();this.attemptRows=[];this.database=null;this.databaseAvailable=false;
     this.cleanup=debug?Promise.resolve():this.discardLegacyData();
     const registry=this.readAt(PREFIX,debug?'debug-accounts':'accounts',null);
@@ -44,7 +46,7 @@ export class Storage {
   cacheProfile(){
     if(!this.account)return;
     this.accountSettings.set(this.account.id,{...this.settings});this.accountLibraries.set(this.account.id,this.libraryId);
-    this.profileCache.set(this.profileKey(),{scores:this.scores,learning:this.learning,progress:this.progress,review:this.review,pendingRun:this.pendingRun,levelState:this.levelState,savedRuns:this.savedRuns,attemptRows:this.attemptRows});
+    this.profileCache.set(this.profileKey(),{scores:this.scores,learning:this.learning,progress:this.progress,review:this.review,pendingRun:this.pendingRun,levelState:this.levelState,savedRuns:this.savedRuns,attemptRows:this.attemptRows,expedition:this.expedition});
   }
   assertContext(value){
     if(!this.account)throw new Error('Account required');
@@ -84,7 +86,33 @@ export class Storage {
     this.levelState=cached?.levelState||this.read('level-state',{currentId:null,sessions:{}});if(!this.levelState||!this.levelState.sessions||typeof this.levelState.sessions!=='object'||Array.isArray(this.levelState.sessions))this.levelState={currentId:null,sessions:{}};
     for(const [id,session] of Object.entries(this.levelState.sessions))if(session?.accountId!==this.account.id||session?.libraryId!==this.libraryId||!Array.isArray(session.wordIds)||session.wordIds.some(wordId=>!canonical.has(wordId)))delete this.levelState.sessions[id];
     this.savedRuns=cached?.savedRuns||new Set(this.scores.map(row=>row.id));this.attemptRows=cached?.attemptRows||[];this.database=new LearningDB(this.account.id,this.libraryId);this.databaseAvailable=false;
+    this.expedition=cached?.expedition || null;
+    // 旧存档按已解锁关数恢复航线，并补记仍保留的成绩与待复习局。
+    await this.updateExpedition(state=>{
+      for(const result of this.scores)creditFlight(state,result);
+      if(this.review)creditFlight(state,this.review.result);
+      if(this.pendingRun)creditFlight(state,this.pendingRun.result);
+    });
     await this.initializeLearning();
+  }
+  updateExpedition(change){
+    const prefix=this.prefix,completed=this.progress.unlocked-1;
+    const apply=()=>{
+      if(this.prefix!==prefix)return;
+      const saved=this.available?this.read('expedition',this.expedition):this.expedition;
+      const state=loadExpedition(saved,completed);
+      change(state);
+      this.expedition=state;
+      this.write('expedition',state);
+    };
+    // 同源多个页面可同时结算、购买或救援；锁内重读最新余额和领取记录。
+    try{
+      if(globalThis.navigator?.locks)return navigator.locks.request(prefix+'expedition',apply).catch(error=>{
+        if(error.name!=='SecurityError')throw error;
+        apply();
+      });
+    }catch(error){if(error.name!=='SecurityError')throw error;}
+    apply();return Promise.resolve();
   }
   async initializeLearning(){
     const canonical=this.canonical;
@@ -111,19 +139,31 @@ export class Storage {
   saveSession(result){
     this.assertResult(result);if(this.savedRuns.has(result.id))return this.pendingSave;this.savedRuns.add(result.id);
     const canonical=this.canonical,touched=new Set();for(const record of result.records){const old=this.learning[record.wordId]||{id:record.wordId,correct:0,wrong:0,incomplete:0};old.id=record.wordId;old[record.kind]++;Object.assign(old,{accountId:this.account.id,libraryId:this.libraryId,word:canonical.get(record.wordId).word,meaning:canonical.get(record.wordId).meaning,example:canonical.get(record.wordId).example,last:record.time});this.learning[record.wordId]=old;touched.add(record.wordId);}
+    for(const id of Object.keys(result.recall||{})){
+      if(!canonical.has(id))continue;
+      touched.add(id);
+      if(!this.learning[id]){
+        const entry=canonical.get(id);
+        this.learning[id]={id,word:entry.word,meaning:entry.meaning,example:entry.example,accountId:this.account.id,libraryId:this.libraryId,correct:0,wrong:0,incomplete:0,last:result.time};
+      }
+    }
+    for(const id of touched)this.learning[id].memory=sessionMemory(this.learning[id].memory,result,id);
     this.attemptRows.push(...result.records);const rows=[...touched].map(id=>({...this.learning[id]}));
     const session=this.levelState.sessions[result.sessionId];if(session&&session.lastRunId===result.id)this.saveLevel({...session,status:'completed'});
+    const expeditionSave=this.updateExpedition(state=>creditFlight(state,result));
     this.progress.unlocked=Math.max(this.progress.unlocked,result.level+1);this.progress.selected=result.level+1;this.write('progress',this.progress);
     this.scores.push({...result,records:undefined});this.scores.sort((a,b)=>b.score-a.score);this.scores.length=Math.min(SCORES.limit,this.scores.length);this.write('scores',this.scores);
     this.pendingRun={result,rows};this.write('pending-run',this.pendingRun);
-    if(!this.databaseAvailable){this.write('learning',this.learning);return this.pendingSave;}
-    this.pendingSave=this.database.save(result,rows).then(saved=>{for(const row of saved||[])this.learning[row.id]={...row,word:canonical.get(row.id).word,meaning:canonical.get(row.id).meaning,example:canonical.get(row.id).example};if(this.pendingRun?.result.id===result.id){this.pendingRun=null;this.write('pending-run',null);}}).catch(error=>{this.warning='本局学习记录尚未写入数据库，下次登录会重试';console.warn('Learning session save failed',error);});return this.pendingSave;
+    if(!this.databaseAvailable){this.write('learning',this.learning);this.pendingSave=expeditionSave;return this.pendingSave;}
+    this.pendingSave=this.database.save(result,rows).then(saved=>{for(const row of saved||[])this.learning[row.id]={...row,word:canonical.get(row.id).word,meaning:canonical.get(row.id).meaning,example:canonical.get(row.id).example};if(this.pendingRun?.result.id===result.id){this.pendingRun=null;this.write('pending-run',null);}}).catch(error=>{this.warning='本局学习记录尚未写入数据库，下次登录会重试';console.warn('Learning session save failed',error);});this.pendingSave=Promise.all([expeditionSave,this.pendingSave]);return this.pendingSave;
   }
   async resetLearning(){
     if(!this.account)throw new Error('Account required');await this.pendingSave;await this.database?.pending.catch(()=>{});
     if(!this.databaseAvailable&&typeof indexedDB!=='undefined'){await this.database.open();this.databaseAvailable=true;}
     try{localStorage.removeItem(this.prefix+'learning');localStorage.removeItem(this.prefix+'pending-run');}catch{this.available=false;this.warning='本地存储不可用，重置仅在本页生效';}if(this.databaseAvailable)await this.database.clear();
     this.learning={};this.attemptRows=[];this.pendingRun=null;
+    for(const session of Object.values(this.levelState.sessions)){delete session.reviewIds;delete session.recall;}
+    this.write('level-state',this.levelState);
   }
   listWords(){return Object.entries(this.learning).map(([id,row])=>({id,...row,incomplete:row.incomplete||0})).filter(row=>row.word).sort((a,b)=>(b.wrong+b.incomplete)-(a.wrong+a.incomplete)||b.last-a.last||a.word.localeCompare(b.word));}
   async attemptPage(wordId,page,pageSize){if(!this.canonical.has(wordId))throw new Error('Word does not belong to current library');if(this.databaseAvailable)return this.database.attemptPage(wordId,page,pageSize);const rows=this.attemptRows.filter(row=>row.wordId===wordId).sort((a,b)=>b.time-a.time),current=Math.max(0,Math.min(Math.max(0,Math.ceil(rows.length/pageSize)-1),page));return {rows:rows.slice(current*pageSize,(current+1)*pageSize),total:rows.length,page:current};}

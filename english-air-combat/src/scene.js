@@ -46,7 +46,7 @@ export class Scene {
     });
     this.backgroundMask=new THREE.Mesh(new THREE.PlaneGeometry(2,2),new THREE.MeshBasicMaterial({color:0x030a14,transparent:true,opacity:BACKGROUND.maskOpacity,depthWrite:false}));this.backgroundMask.position.z=-140;this.backgroundMask.renderOrder=2;this.backgroundMask.frustumCulled=false;this.scene.add(this.backgroundMask);
     this.particles=new THREE.InstancedMesh(this.cube,new THREE.MeshBasicMaterial({color:0xffffff}),LETTERS.poolSize+UNDO.poolSize+SHELLS.poolSize*(1+SHELLS.trailPoints)+ENEMIES.bulletPoolSize);this.particles.instanceMatrix.setUsage(THREE.DynamicDrawUsage);this.particles.setColorAt(0,new THREE.Color(0x83fff0));this.particles.instanceColor.setUsage(THREE.DynamicDrawUsage);this.particles.frustumCulled=false;this.scene.add(this.particles);
-    document.documentElement.style.setProperty('--word-wing',WORDS.planeWingMargin+'px');document.documentElement.style.setProperty('--word-top',WORDS.planeTopMargin+'px');document.documentElement.style.setProperty('--word-bottom',WORDS.planeBottomMargin+'px');this.cardLayer=document.getElementById('word-layer');this.cardLayer.addEventListener('click',event=>{const option=event.target.closest('button[data-choice-option]'),card=option?.closest('.word-card');if(card)this.onChoice?.(Number(card.dataset.wordId),Number(option.dataset.choiceOption));});this.cards=Array.from({length:WORDS.maxThreats+1},()=>this.makeCard());
+    document.documentElement.style.setProperty('--word-wing',WORDS.planeWingMargin+'px');document.documentElement.style.setProperty('--word-top',WORDS.planeTopMargin+'px');document.documentElement.style.setProperty('--word-bottom',WORDS.planeBottomMargin+'px');this.wingCompanion=document.getElementById('wing-companion');this.cardLayer=document.getElementById('word-layer');this.cardLayer.addEventListener('click',event=>{const option=event.target.closest('button[data-choice-option]'),card=option?.closest('.word-card');if(card)this.onChoice?.(Number(card.dataset.wordId),Number(option.dataset.choiceOption));});this.cards=Array.from({length:WORDS.maxThreats+1},()=>this.makeCard());
     this.wordMonsters=Array.from({length:WORDS.maxThreats+1},()=>this.makeQuestionMonster());for(const model of this.wordMonsters){model.group.visible=false;this.scene.add(model.group);}
     this.monsters={mini:this.makeMonster(BOSSES.miniFaces,false),final:this.makeMonster(BOSSES.finalFaces,true)};for(const model of Object.values(this.monsters)){model.group.visible=false;this.scene.add(model.group);}this.monster=this.monsters.mini.group;
     this.homePreview=this.makeHomePreview();this.scene.add(this.homePreview);this.homePreviewAnchor=document.getElementById('home-preview');this.homePreviewAnchor.setAttribute('aria-label',{enemy:'红色小怪模型',mini:'小 Boss 模型',final:'大 Boss 模型'}[this.homePreviewKind]);
@@ -162,6 +162,14 @@ export class Scene {
       model.position.set(x,y,isGalaxy||chart?-700:-420);
       model.rotation.set(isGalaxy||isSun||chart?0:.2,isSun||chart?0:plan.tilt+age*.005,isGalaxy?age*.0008:isSun||chart?0:.15);
       model.userData.planet.rotation.y=isSun?plan.tilt+age*.005:0;
+    }
+    const escort=this.wingCompanion;
+    hidden(escort,postgame||menu||game.mode==='assembly'||!escort.firstElementChild);
+    if(!escort.hidden&&!game.choiceOnly){
+      const drift=this.settings.reducedMotion?0:5*Math.sin(game.elapsed*1.7);
+      const side=game.player.x<game.playLeft+96?1:-1;
+      const point=this.project(game.player.x+side*65,game.player.y+14+drift);
+      escort.style.transform='translate('+point.x+'px,'+point.y+'px) translate(-50%,-50%) scale('+this.scale+')';
     }
     if(postgame||game.mode==='assembly'&&!menu){
       this.player.visible=false;this.homePreview.visible=false;this.particles.count=0;
