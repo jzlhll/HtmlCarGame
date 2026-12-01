@@ -121,15 +121,16 @@ export function getVehicleTravelSteps(city, path) {
   return steps;
 }
 
-export function getFreightRestrictionImpact(city, cells) {
+export function getFreightRestrictionImpact(city, cells, previousCity) {
   const groups = restrictionGroups(city);
   const touched = new Set(cells.map(({ x, y }) => groups.get(cellKey(x, y))).filter(Boolean));
+  if (!touched.size) return { forced: false, trucks: [] };
   const boundary = [];
   const seen = new Set();
   for (const [key, group] of groups) {
     if (!touched.has(group)) continue;
     for (const next of getRoadNeighbors(city.roads, city.roads[key], city.mapId)) {
-      const neighbor = cellKey(next.x, next.y);
+      const neighbor = roadKey(next);
       if (seen.has(neighbor) || groups.has(neighbor)) continue;
       boundary.push(next);
       seen.add(neighbor);
@@ -139,14 +140,27 @@ export function getFreightRestrictionImpact(city, cells) {
   let forced = false;
   for (let from = 0; from < boundary.length && !forced; from += 1) {
     for (let to = from + 1; to < boundary.length; to += 1) {
-      if (getFreightRoute(city, boundary[from], boundary[to]).forced) {
+      const start = boundary[from], end = boundary[to];
+      if (!getFreightRoute(city, start, end).forced) continue;
+      const allows = allowedForFreight(city, start, end);
+      if (getRoadRoute(city, start, end, (point, key) => touched.has(groups.get(key)) || allows(point, key))) {
         forced = true;
         break;
       }
     }
   }
-  const trucks = [...(city.simulation?.trucks ?? []), ...(city.industry?.shipments ?? [])].filter((truck) => truck.trip?.target
-    && getFreightRoute(city, truck.position, truck.trip.target).forced).map(({ id }) => id);
+  const trucks = [...(city.simulation?.trucks ?? []), ...(city.industry?.shipments ?? [])].filter(truck => {
+    const trip = truck.trip;
+    if (!trip?.target || trip.waiting || !truck.position) return false;
+    const allows = allowedForFreight(city, truck.position, trip.target);
+    if (!allows) return false;
+    const before = previousCity && allowedForFreight(previousCity, truck.position, trip.target);
+    if (!previousCity && !getFreightRoute(city, truck.position, trip.target).forced) return false;
+    return trip.route.slice(trip.index).some(point => {
+      const key = roadKey(point);
+      return touched.has(groups.get(key)) && !allows(point, key) && (!before || before(point, key));
+    });
+  }).map(({ id }) => id);
   return { forced, trucks };
 }
 

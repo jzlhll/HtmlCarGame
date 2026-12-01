@@ -93,7 +93,7 @@ let rescueMode = null;
 let command = null;
 let preview = null;
 let selected = null;
-let trackedTruck = null;
+let trackedVehicle = null;
 let selectedPlace = null;
 let activePreviewText = '';
 let activeTrafficReport = '';
@@ -205,7 +205,7 @@ function setTool(next) {
   }
   viewport.classList.toggle('building', tool !== 'inspect');
   if (tool !== 'inspect') {
-    trackedTruck = null;
+    trackedVehicle = null;
     selected = null;
     updateDetails();
   }
@@ -225,6 +225,10 @@ function updatePreview() {
     ? previewBuild(city, createCommand(hoverCell))
     : null;
   scene.setHighlights(preview ?? hoverPreview, selectedPlace, preview ? !preview.ok : Boolean(hoverPreview && !hoverPreview.ok));
+  const zoning = command && ['residential', 'commercial', 'industrial'].includes(tool);
+  elements['zone-limit'].hidden = !zoning;
+  const limit = elements['zone-limit-input'];
+  if (!zoning || document.activeElement !== limit) limit.value = zoning ? (command.maxLots ?? '') : '';
   const lettering = command && ['billboard', 'landmark'].includes(tool);
   elements['street-lettering'].hidden = !lettering;
   if (lettering && document.activeElement !== elements['street-text']) elements['street-text'].value = command.plaque.text;
@@ -285,6 +289,10 @@ function updatePreview() {
     if (preview.scenery && preview.ok) text.push(tool === 'tree' ? '确认后种下这棵树。' : '牌面限十二个字符，建成后仍可编辑。');
     if (preview.lots) {
       text.push(`可建 ${preview.buildableLots} 栋 · 已通路 ${preview.roadLots} 栋 · 开工补助每栋 ${formatMoney(preview.subsidy)}`);
+      if (preview.maxLots != null) {
+        const funded = Math.min(preview.buildableLots, preview.maxLots);
+        text.push(`本批最多资助 ${funded} 栋，按当前补助合计 ${formatMoney(funded * preview.subsidy)}。`);
+      }
       if (preview.conflicts.length > 0 && preview.ok) text.push(`已剔除 ${preview.conflicts.length} 格 · ${preview.conflicts[0].reason}`);
     }
     if (tool === 'pump' && preview.building && preview.ok) {
@@ -297,6 +305,13 @@ function updatePreview() {
     }
     if (tool === 'pump') {
       text.push(`进水面朝${DIRECTION_LABEL.get(OPPOSITE[command.direction])} · 维护门朝${DIRECTION_LABEL.get(command.direction)}`);
+    }
+    if (preview.businessLoss) {
+      const { stock, employees, orders, reserved, shoppers, retained } = preview.businessLoss;
+      text.push(`拆除将清理库存 ${stock} 件，${employees} 名员工将失去岗位。`);
+      if (orders) text.push(`取消待收货订单 ${orders} 件，其中 ${reserved} 件已配车。`);
+      if (shoppers) text.push(`${shoppers} 户的采购预留将取消。`);
+      if (retained) text.push(`已装车的 ${retained} 件货物随车保留。`);
     }
     if (preview.removedCargo) text.push(`拆除将清理库存和关联运单中的 ${preview.removedCargo} 单位货物。`);
     if (preview.impacts?.lostRoad?.length) text.push(`${preview.impacts.lostRoad.length} 栋建筑将失去道路入口。`);
@@ -406,19 +421,29 @@ function commitBuild() {
 
 function selectCell(cell) {
   selected = cell;
-  trackedTruck = null;
+  trackedVehicle = null;
   updateDetails();
 }
 
-function currentTruck() {
-  if (typeof trackedTruck === 'string') return city.industry?.shipments.find(t => `cargo-${t.id}` === trackedTruck);
-  return city.simulation.trucks?.find(truck => truck.id === trackedTruck);
+function currentVehicle() {
+  if (typeof trackedVehicle === 'string' && trackedVehicle.startsWith('car-')) {
+    const family = city.simulation.families.find(family => `car-${family.id}` === trackedVehicle && family.state === 'resident');
+    if (!family?.car?.position) return null;
+    const driver = family.members.find(member => member.id === family.car.memberId);
+    return { family, driver, position: driver?.position ?? family.car.position };
+  }
+  if (typeof trackedVehicle === 'string') return city.industry?.shipments.find(t => `cargo-${t.id}` === trackedVehicle);
+  return city.simulation.trucks?.find(truck => truck.id === trackedVehicle);
 }
 
 function updateDetails() {
   if (!city || !scene) return;
-  const truck = currentTruck();
-  const cell = truck?.position ?? selected;
+  const vehicle = currentVehicle();
+  if (trackedVehicle != null && !vehicle) {
+    trackedVehicle = null;
+    selected = null;
+  }
+  const cell = vehicle?.position ?? selected;
   elements.details.hidden = !cell;
   if (!cell) {
     townUi?.choose(null, underground);
@@ -428,12 +453,12 @@ function updateDetails() {
   }
   const { x, y } = cell;
   elements['details-location'].textContent = `${sewage ? '排污' : underground ? '地下' : '地图'}地块 · ${x}，${y}`;
-  const data = inspectCell(city, x, y);
+  const data = vehicle ? {} : inspectCell(city, x, y);
   const lot = data.building ?? data.zone;
-  elements['detail-sale'].hidden = Boolean(truck || !data.building || data.building.id !== city.simulation.firstSale?.storeId);
-  townUi?.choose(truck ? null : data.building ?? data.scenery, underground);
+  elements['detail-sale'].hidden = Boolean(vehicle || !data.building || data.building.id !== city.simulation.firstSale?.storeId);
+  townUi?.choose(vehicle ? null : data.building ?? data.scenery, underground);
   let title = data.building?.plaque?.text || data.title;
-  let lines = [...data.lines, ...simulationDetails(city, x, y)];
+  let lines = vehicle ? [] : [...data.lines, ...simulationDetails(city, x, y)];
   if (underground && data.metro) {
     title = '地铁隧道';
     lines = [entranceOptions(city, cell).length ? '可以设地铁站，在线路面板选择站台和临街入口。' : '轨道区间，附近缺少地面街道。', ...lines];
@@ -453,28 +478,47 @@ function updateDetails() {
   }
   if (data.building?.plaque?.text) lines.unshift(data.title);
   if (lot?.entrance) lines.push(`入口 (${lot.entrance.x}, ${lot.entrance.y}) · 朝${DIRECTION_LABEL.get(lot.direction)}`);
-  if (truck?.good) {
-    const origin = city.buildings.find(b => b.id === truck.from);
-    const dest = city.buildings.find(b => b.id === truck.to);
-    title = `工业货车 ${truck.id}`;
-    lines = [`${GOODS[truck.good]} ×${truck.quantity}`, `发货：${origin?.plaque?.text || origin?.address || '城外货站'}`,
-      `目的地：${dest?.plaque?.text || dest?.address || '城外货站'}`, truck.trip.waiting ? '道路中断，货物随车等待' : '运输中'];
-  } else if (truck) {
-    const order = city.simulation.orders.find(order => order.id === truck.shipment?.orderId);
-    const factory = city.buildings.find(item => item.id === truck.factoryId);
+  elements['detail-car-home'].hidden = !vehicle?.family;
+  elements['detail-car-target'].hidden = !vehicle?.driver?.trip;
+  const cells = [cell];
+  if (vehicle?.family) {
+    const { family, driver } = vehicle;
+    const home = city.buildings.find(building => building.id === family.buildingId);
+    const destination = city.buildings.find(building => building.id === driver?.trip?.targetId);
+    title = `第 ${family.id} 户的私家车`;
+    lines = [`所属住址 · ${home?.address ?? '待定'}`];
+    if (driver?.trip) {
+      if (home?.entrance) cells.push(home.entrance);
+      if (destination?.entrance) cells.push(destination.entrance);
+      lines.push(`驾驶人 · 居民 ${driver.id}`, `出发地块 · （${driver.trip.origin.x}，${driver.trip.origin.y}）`, `目的地 · ${destination?.address ?? '城外'}`,
+        driver.trip.waiting ? '正在等待道路恢复' : '行驶中');
+    } else {
+      const atCar = building => building?.roadCell?.x === x && building.roadCell.y === y;
+      const parkedAt = atCar(home) ? home : city.buildings.find(atCar);
+      lines.push(`已停放 · ${parkedAt?.address ?? '道路'}（${x}，${y}）`);
+    }
+  } else if (vehicle?.good) {
+    const origin = city.buildings.find(b => b.id === vehicle.from);
+    const dest = city.buildings.find(b => b.id === vehicle.to);
+    title = `工业货车 ${vehicle.id}`;
+    lines = [`${GOODS[vehicle.good]} ×${vehicle.quantity}`, `发货：${origin?.plaque?.text || origin?.address || '城外货站'}`,
+      `目的地：${dest?.plaque?.text || dest?.address || '城外货站'}`, vehicle.trip.waiting ? '道路中断，货物随车等待' : '运输中'];
+  } else if (vehicle) {
+    const order = city.simulation.orders.find(order => order.id === vehicle.shipment?.orderId);
+    const factory = city.buildings.find(item => item.id === vehicle.factoryId);
     const shop = city.buildings.find(item => item.id === order?.storeId);
-    title = `货车 ${truck.id}`;
+    title = `货车 ${vehicle.id}`;
     lines = [
-      truck.trip?.waiting ? '前方道路受阻，等待改道' : ({ delivery: '前往商店', return: '返回工厂', unload: '返回工厂卸货' }[truck.trip?.kind] ?? (truck.shipment ? '载货待命' : '等待装货')),
-      `载货 ${truck.shipment?.quantity ?? 0} 件`,
+      vehicle.trip?.waiting ? '前方道路受阻，等待改道' : ({ delivery: '前往商店', return: '返回工厂', unload: '返回工厂卸货' }[vehicle.trip?.kind] ?? (vehicle.shipment ? '载货待命' : '等待装货')),
+      `载货 ${vehicle.shipment?.quantity ?? 0} 件`,
       factory ? `发货 ${factory.plaque?.text ? factory.plaque.text + ' · ' : ''}${factory.address}` : '',
       shop ? `目的地 ${shop.plaque?.text ? shop.plaque.text + ' · ' : ''}${shop.address}` : '',
     ].filter(Boolean);
   }
   elements['details-title'].textContent = title;
-  elements['detail-focus'].querySelector('span').textContent = lot?.entrance && !truck ? '定位入口' : '拉近查看';
+  elements['detail-focus'].querySelector('span').textContent = lot?.entrance && !vehicle ? '定位入口' : '拉近查看';
   rescueMode = null;
-  if (data.building && !truck) {
+  if (data.building && !vehicle) {
     for (const below of [false, true]) {
       if (previewBuild(city, { tool: 'rescue', start: cell, underground: below }).ok) {
         rescueMode = below ? 'pipe' : 'road';
@@ -483,9 +527,9 @@ function updateDetails() {
     }
   }
   elements['detail-rescue'].hidden = rescueMode === null;
-  elements['detail-layer'].hidden = Boolean(truck);
+  elements['detail-layer'].hidden = Boolean(vehicle);
   elements['detail-layer'].querySelector('span').textContent = underground ? '返回地面' : '查看管网';
-  elements['detail-vehicle'].hidden = Boolean(truck || data.building?.type !== 'industrial' || !city.simulation.trucks.some(truck => truck.factoryId === data.building?.id));
+  elements['detail-vehicle'].hidden = Boolean(vehicle || data.building?.type !== 'industrial' || !city.simulation.trucks.some(item => item.factoryId === data.building?.id));
   const uniqueLines = [...new Set(lines)];
   const oldLines = Array.from(elements['details-lines'].children, child => child.textContent);
   if (oldLines.join('\n') !== uniqueLines.join('\n')) {
@@ -495,8 +539,8 @@ function updateDetails() {
       return item;
     }));
   }
-  const roadTraffic = !underground && !truck ? getRoadTraffic(city, x, y) : null;
-  const oldRoads = !underground && !truck ? getRoadHistory(city, x, y) : [];
+  const roadTraffic = !underground && !vehicle ? getRoadTraffic(city, x, y) : null;
+  const oldRoads = !underground && !vehicle ? getRoadHistory(city, x, y) : [];
   const trafficHtml = trafficReport(roadTraffic?.retiredDay === null ? roadTraffic : null, '道路日报与改造对照')
     + oldRoads.map((record) => trafficReport(record, `已拆道路 ${record.id}`)).join('');
   if (activeTrafficReport !== trafficHtml) {
@@ -504,14 +548,13 @@ function updateDetails() {
     replaceTrafficReports(elements['traffic-reports'], trafficHtml);
   }
 
-  const cells = [cell];
-  if (lot && !truck) {
+  if (lot && !vehicle) {
     cells.length = 0;
     for (let row = 0; row < lot.height; row++) {
       for (let column = 0; column < lot.width; column++) cells.push({ x: lot.x + column, y: lot.y + row });
     }
   }
-  selectedPlace = { x, y, cells, vehicleId: truck ? trackedTruck : null, label: truck ? title : (lot?.plaque?.text || lot?.address || title) };
+  selectedPlace = { x, y, cells, vehicleId: vehicle ? trackedVehicle : null, label: vehicle ? title : (lot?.plaque?.text || lot?.address || title) };
   scene.setHighlights(preview ?? hoverPreview, selectedPlace, Boolean((preview ?? hoverPreview)?.ok === false));
 }
 
@@ -565,8 +608,9 @@ function updateGuide(summary) {
     focus = pump.roadCell;
     actionTool = 'pipe';
   } else if (!summary.households) {
-    title = '等待第一户入住';
-    message = speed ? '首批家庭正在办理入住。选中住宅地块可查看施工和入住进度。' : '道路、住宅用地和供水已齐。开启时间，等待住宅完工和首户搬入。';
+    const rebuilding = city.simulation.families.some(family => family.arrivedStep != null);
+    title = rebuilding ? '恢复小镇人口' : '等待第一户入住';
+    message = rebuilding ? '保留一套接通城外且供水充足的住房。城外每天 06:00 登记新家庭，有劳动成员的家庭可率先迁入。' : speed ? '首批家庭正在办理入住。选中住宅地块可查看施工和入住进度。' : '道路、住宅用地和供水已齐。开启时间，等待住宅完工和首户搬入。';
     action = speed ? '查看住宅' : '开启 1× 时间';
     focus = home?.entrance;
   } else if (blockedZone) {
@@ -592,7 +636,7 @@ function updateGuide(summary) {
     action = summary.focus ? '定位查看' : '';
     focus = summary.focus;
   }
-  guideTarget = { focus, tool: actionTool, run: !speed && title === '等待第一户入住' };
+  guideTarget = { focus, tool: actionTool, run: !speed && ['等待第一户入住', '恢复小镇人口'].includes(title) };
   elements['guide-heading'].textContent = title;
   elements['show-guide'].querySelector('span').textContent = title;
   elements['guide-description'].textContent = message;
@@ -630,11 +674,7 @@ function refreshUi(now, force = false) {
   updateDetails();
   if (elements['notice-dialog'].open) updateNotices();
   if (elements['ledger-dialog'].open) updateLedger();
-  if (queuedPreviewState()) updatePreview();
-}
-
-function queuedPreviewState() {
-  return Boolean(command && speed > 0);
+  if (command && speed > 0) updatePreview();
 }
 
 function updateLedger() {
@@ -729,7 +769,7 @@ async function adoptCity(next, bindStore) {
     townUi?.cancelEdit();
     pipeReturnLayer = null;
     city = next;
-    trackedTruck = null;
+    trackedVehicle = null;
     selected = selectedPlace = null;
     hoverCell = null;
     activeTrafficReport = '';
@@ -746,7 +786,7 @@ async function adoptCity(next, bindStore) {
       try {
         await scene.prewarm();
       } catch (error) {
-        renderWarning = bindStore || lastSavedStep !== null
+        renderWarning = store && (bindStore || lastSavedStep !== null)
           ? '地图图形预热失败。刷新后可恢复已保存的城市。'
           : '地图图形预热失败，请刷新后再试。';
         console.warn('City scene prewarm failed', error);
@@ -814,9 +854,26 @@ async function saveIndependentCity(file) {
     const next = file ? importCitySnapshot(JSON.parse(await file.text())) : city;
     await savePending;
     const nextId = createCityId();
-    const nextStore = await openCityStore(nextId);
-    if (await nextStore.load()) throw new Error('副本名称已占用，请重试。');
-    await nextStore.save(next);
+    let nextStore;
+    try {
+      nextStore = await openCityStore(nextId);
+      if (await nextStore.load()) throw new Error('副本名称已占用，请重试。');
+      await nextStore.save(next);
+    } catch (error) {
+      const unavailable = ['unavailable', 'read-failed', 'no-space', 'write-failed'].includes(error.code)
+        || ['SecurityError', 'InvalidStateError'].includes(error.name);
+      if (!file || !unavailable) throw error;
+      const warning = await adoptCity(next, () => {
+        store = null;
+        lastSavedStep = null;
+        saveConflict = false;
+      });
+      hasChanges = true;
+      saveWarning = '已在内存中打开快照。本地存储不可用，请导出快照保存后续进度。';
+      notice([saveWarning, warning].filter(Boolean).join(' '));
+      elements['save-dialog'].close();
+      return;
+    }
     const bindStore = () => {
       const url = new URL(location.href);
       url.searchParams.set('city', nextId);
@@ -917,10 +974,10 @@ function attachMapControls() {
     const cell = scene.cellAt(event.clientX, event.clientY);
     if (transitUi?.chooseCell(cell)) return;
     if (tool === 'inspect') {
-      const truck = scene.pickVehicle(event.clientX, event.clientY);
-      if (truck !== null) {
-        trackedTruck = truck;
-        selected = currentTruck()?.position ?? null;
+      const vehicleId = scene.pickVehicle(event.clientX, event.clientY);
+      if (vehicleId !== null) {
+        trackedVehicle = vehicleId;
+        selected = currentVehicle()?.position ?? null;
         updateDetails();
         return;
       }
@@ -1054,10 +1111,10 @@ function updateFacilities() {
   if (elements['facility-options'].innerHTML !== html) elements['facility-options'].innerHTML = html;
 }
 
-function locateAt(focus) {
+function locateAt(focus, sewageLayer = false) {
   if (!focus) return;
   setTool('inspect');
-  setLayer(false);
+  setLayer(sewageLayer, false, sewageLayer);
   selectCell(focus);
   scene.focus(focus.x, focus.y, 10);
 }
@@ -1124,12 +1181,14 @@ function updateNotices() {
   const reports = [...(summary.complaints ?? []).map(message => ({ ...message, status: '待处理' })),
     ...(summary.resolved ?? []).map(message => ({ ...message, status: '已解除' }))];
   const sale = summary.firstSale;
-  const districts = getUtilityOverview(city).districts.filter(item => item.warning);
+  const activeReports = new Set((summary.complaints ?? []).map(report => report.id));
+  const districts = getUtilityOverview(city).districts.filter(item => item.warning || activeReports.has(`sewage:${item.id}`));
   const saleStep = city.simulation.firstSaleStep;
   const fingerprint = JSON.stringify([reports, saleStep, sale, districts.map(item => [item.id, item.backlog.toFixed(1)])]);
   if (fingerprint === lastNotices) return;
   lastNotices = fingerprint;
   const list = elements['notice-lines'];
+  const expanded = new Set([...list.querySelectorAll('details[open]')].map(item => item.dataset.report));
   list.replaceChildren();
   if (saleStep != null) {
     const entry = appendNotice('首笔本地零售', sale ? `${saleTime(saleStep)} · 第 ${sale.familyId} 户在${sale.storeAddress}购买 1 件日用品。` : saleTime(saleStep));
@@ -1145,14 +1204,40 @@ function updateNotices() {
     const day = `第 ${opened.day} 天 ${opened.time}`;
     const done = report.resolvedStep != null ? cityTime(report.resolvedStep) : null;
     const date = done ? `${day}发现 · 第 ${done.day} 天 ${done.time}解除` : `${day}发现`;
-    appendNotice(report.status, `${report.text} · ${date}`, report.focus);
+    const sewageReport = report.kind === 'sewage';
+    const district = !done && districts.find(item => report.id === `sewage:${item.id}`);
+    const backlog = district ? ` · 积压 ${district.backlog.toFixed(1)} 单位` : '';
+    const entry = appendNotice(report.status, `${report.text}${backlog} · ${date}`, report.focus, sewageReport);
+    if (!report.affected?.length) continue;
+    const households = document.createElement('details');
+    households.dataset.report = `${report.id}/${report.raisedStep ?? report.firstStep}`;
+    households.open = expanded.has(households.dataset.report);
+    const label = document.createElement('summary');
+    label.textContent = `受影响的 ${report.affected.length} 户`;
+    households.append(label);
+    entry.append(households);
+    for (const affected of report.affected) {
+      const focus = affected.position ?? city.buildings.find(building => building.id === affected.homeId)?.entrance;
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'text-button';
+      button.textContent = `第 ${affected.familyId} 户 · ${affected.address}`;
+      button.disabled = !focus;
+      button.addEventListener('click', () => {
+        elements['notice-dialog'].close();
+        locateAt(focus);
+      });
+      households.append(button);
+    }
   }
   for (const district of districts) {
-    appendNotice('污水积压', `该片区积压 ${district.backlog.toFixed(1)} 单位。`, district.cells[0]);
+    if (!activeReports.has(`sewage:${district.id}`)) {
+      appendNotice('污水积压', `该片区积压 ${district.backlog.toFixed(1)} 单位。`, district.cells[0], true);
+    }
   }
   if (!list.children.length) appendNotice('暂无公告', '小镇出现经营事项或完成首笔本地销售后，会在这里记录。');
 
-  function appendNotice(title, text, focus) {
+  function appendNotice(title, text, focus, sewageLayer = false) {
     const entry = document.createElement('article');
     entry.className = 'notice-entry';
     const heading = document.createElement('h3');
@@ -1167,7 +1252,7 @@ function updateNotices() {
       button.innerHTML = svg('pin') + '定位';
       button.addEventListener('click', () => {
         elements['notice-dialog'].close();
-        locateAt(focus);
+        locateAt(focus, sewageLayer);
       });
       entry.append(button);
     }
@@ -1183,7 +1268,7 @@ function attachControls() {
       const truck = city.industry?.shipments.find(t => t.id === id);
       if (!truck) return;
       locateAt(truck.position);
-      trackedTruck = `cargo-${id}`;
+      trackedVehicle = `cargo-${id}`;
       updateDetails();
     },
     saveChange() {
@@ -1272,6 +1357,12 @@ function attachControls() {
     const button = event.target.closest('[data-layer]');
     if (button) setLayer(button.dataset.layer !== 'surface', false, button.dataset.layer === 'sewage');
   });
+  elements['zone-limit-input'].addEventListener('input', event => {
+    if (!command) return;
+    const input = event.currentTarget;
+    command.maxLots = input.value === '' && !input.validity.badInput ? undefined : input.valueAsNumber;
+    updatePreview();
+  });
   elements['preview-options'].addEventListener('click', event => {
     const button = event.target.closest('[data-option]');
     if (!button || !command) return;
@@ -1286,11 +1377,19 @@ function attachControls() {
   elements['cancel-build'].addEventListener('click', cancelBuild);
   elements['close-details'].addEventListener('click', () => selectCell(null));
   elements['detail-focus'].addEventListener('click', () => {
-    const cell = currentTruck()?.position ?? selected;
+    const cell = currentVehicle()?.position ?? selected;
     if (!cell) return;
     const data = inspectCell(city, cell.x, cell.y);
-    const target = !trackedTruck ? (data.building ?? data.zone)?.entrance ?? cell : cell;
+    const target = !trackedVehicle ? (data.building ?? data.zone)?.entrance ?? cell : cell;
     scene.focus(target.x, target.y, 6);
+  });
+  elements['detail-car-home'].addEventListener('click', () => {
+    const family = currentVehicle()?.family;
+    if (family) locateAt(city.buildings.find(building => building.id === family.buildingId)?.entrance);
+  });
+  elements['detail-car-target'].addEventListener('click', () => {
+    const trip = currentVehicle()?.driver?.trip;
+    if (trip) locateAt(city.buildings.find(building => building.id === trip.targetId)?.entrance ?? trip.target);
   });
   elements['detail-rescue'].addEventListener('click', () => {
     if (!selected || !rescueMode) return;
@@ -1309,7 +1408,7 @@ function attachControls() {
       notice('货车尚待发车');
       return;
     }
-    trackedTruck = truck.id;
+    trackedVehicle = truck.id;
     scene.focus(truck.position.x, truck.position.y);
     updateDetails();
   });

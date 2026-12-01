@@ -160,26 +160,44 @@ function* createTerrain(map) {
   const waterGroup = new THREE.Group();
   for (const [kind, points] of Object.entries(water)) {
     if (!points.length) continue;
-    if (kind === 'sea') addQuad(points, [64, 0, -25], [103, 0, -25], [103, 0, 92], [64, 0, 92]);
+    if (kind === 'sea') {
+      // 外海与地图海面共用边界顶点的间距，起伏时两块水面仍相接。
+      for (let x = MAP_SIZE; x < 103; x += 3) {
+        for (let z = -25; z < 92; z++) {
+          addQuad(points, [x, 0, z], [x + 3, 0, z], [x + 3, 0, z + 1], [x, 0, z + 1]);
+        }
+        yield;
+      }
+    }
     const material = new THREE.ShaderMaterial({
       uniforms: {
-        calm: { value: new THREE.Color(kind === 'lake' ? 0x559998 : 0x4e909d) },
-        deep: { value: new THREE.Color(kind === 'lake' ? 0x437e81 : 0x317483) },
-        foam: { value: new THREE.Color(0xb9d9c1) },
+        calm: { value: new THREE.Color(kind === 'lake' ? 0x71a59a : 0x77bfb3) },
+        deep: { value: new THREE.Color(kind === 'lake' ? 0x3d7478 : 0x1e5d77) },
+        foam: { value: new THREE.Color(0xe1efe6) },
+        waveTime: { value: 0 },
+        sunDirection: { value: LIGHT_DIRECTION.clone().normalize() },
         isLake: { value: kind === 'lake' ? 1 : 0 },
         lakeBounds: { value: new THREE.Vector4(...map.lakeBounds) },
       },
       vertexShader: `
+        uniform float waveTime;
+        uniform float isLake;
         varying vec2 mapPoint;
         void main() {
           mapPoint = position.xz;
-          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+          vec3 surface = position;
+          float swell = sin(dot(mapPoint, vec2(0.64, 0.18)) + waveTime * 0.88);
+          float crossSwell = sin(dot(mapPoint, vec2(0.28, -0.49)) + waveTime * 0.61);
+          surface.y += (0.07 * swell + 0.035 * crossSwell) * smoothstep(0.0, 2.0, position.x - 57.0) * (1.0 - isLake);
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(surface, 1.0);
         }
       `,
       fragmentShader: `
         uniform vec3 calm;
         uniform vec3 deep;
         uniform vec3 foam;
+        uniform float waveTime;
+        uniform vec3 sunDirection;
         uniform float isLake;
         uniform vec4 lakeBounds;
         varying vec2 mapPoint;
@@ -187,13 +205,33 @@ function* createTerrain(map) {
           vec2 p = mapPoint;
           float lakeEdge = min(min(p.x - lakeBounds.x, lakeBounds.z - p.x), min(p.y - lakeBounds.y, lakeBounds.w - p.y));
           float coast = mix(p.x - 57.0, lakeEdge, isLake);
-          float broad = sin(p.x * 0.54 - p.y * 0.31) * sin(p.y * 0.73 + p.x * 0.31);
-          float ripples = sin(p.y * 10.0 + p.x * 0.66 + sin(p.x * 0.9) * 1.8);
-          float flecks = smoothstep(0.84, 0.98, ripples) * smoothstep(0.28, 0.78, sin(p.x * 1.7 + p.y * 3.4));
-          float shallows = 1.0 - smoothstep(0.0, 3.5, coast + broad * 0.4);
-          float edge = 1.0 - smoothstep(0.035, 0.16, abs(coast - 0.24 - broad * 0.12));
-          vec3 color = mix(deep, calm, clamp(shallows * 0.83 + 0.23 + broad * 0.13, 0.0, 1.0));
-          color = mix(color, foam, flecks * 0.21 + edge * 0.6);
+          float t = waveTime * mix(1.0, 0.52, isLake);
+          float bend = sin(p.y * 0.47 - t * 0.19) + 0.55 * sin(p.y * 1.17 + p.x * 0.31 + t * 0.12);
+          float swell = p.x * 2.12 + p.y * 0.39 + bend * 0.74 + t * 1.7;
+          float crossWave = dot(p, vec2(1.31, -2.73)) + t * 1.22;
+          float ripple = dot(p, vec2(7.8, 4.6)) + 1.4 * sin(crossWave) + t * 2.6;
+          float detail = 1.0 - smoothstep(0.55, 2.8, fwidth(ripple));
+          vec2 slope = vec2(0.19, 0.045) * cos(swell) + vec2(0.047, -0.092) * cos(crossWave)
+                     + vec2(0.067, 0.04) * cos(ripple) * detail;
+          slope *= mix(1.0, 0.48, isLake);
+          slope += (vec2(0.0448, 0.0126) * cos(dot(p, vec2(0.64, 0.18)) + t * 0.88)
+                  + vec2(0.0098, -0.0172) * cos(dot(p, vec2(0.28, -0.49)) + t * 0.61))
+                   * smoothstep(0.0, 2.0, coast) * (1.0 - isLake);
+          vec3 normal = normalize(vec3(-slope.x, 1.0, -slope.y));
+          vec3 eye = vec3(viewMatrix[0][2], viewMatrix[1][2], viewMatrix[2][2]);
+          float fresnel = pow(1.0 - clamp(dot(normal, eye), 0.0, 1.0), 3.0);
+          float glint = pow(max(dot(normal, normalize(sunDirection + eye)), 0.0), 94.0);
+          float depth = max(0.0, coast + 0.32 * sin(p.y * 0.63) + 0.14 * sin(crossWave));
+          float transmission = exp(-depth * mix(0.34, 0.92, isLake));
+          vec3 color = mix(deep, calm, transmission) * (0.92 + 0.13 * dot(normal, sunDirection));
+          color = mix(color, vec3(0.62, 0.77, 0.83), 0.065 + 0.58 * fresnel);
+          color += vec3(0.84, 0.81, 0.67) * glint * mix(0.64, 0.25, isLake);
+          float breaker = coast * 5.8 + t * 1.8 + bend;
+          float aa = max(0.06, fwidth(breaker));
+          float crest = smoothstep(0.78 - aa * 0.22, 1.0, cos(breaker));
+          float broken = smoothstep(-0.32, 0.73, sin(p.y * 2.1 + sin(swell)) + 0.36 * sin(ripple) * detail);
+          float wash = exp(-max(0.0, coast) * 1.55) * crest * broken;
+          color = mix(color, foam, wash * mix(0.76, 0.09, isLake));
           gl_FragColor = vec4(color, 1.0);
           #include <colorspace_fragment>
         }
@@ -429,10 +467,10 @@ function renderRoad(map, forms, city, cell, signals) {
   const exits = getRoadNeighbors(city.roads, cell, map.mapId);
   const junction = !elevated && exits.length >= 3;
   const lit = junction && (road.signal ?? exits.length >= 4);
-  const asphalt = elevated ? 0x51585a : 0x555c5a;
+  const asphalt = elevated ? 0x464e52 : 0x454d50;
   const straight = exits.length === 2 && exits[0].x + exits[1].x === 2 * cell.x && exits[0].y + exits[1].y === 2 * cell.y;
   if (!straight) {
-    stamp(forms.pavement, x, h - 0.015, z, apron, 0.04, apron, 0xaba99a);
+    stamp(forms.pavement, x, h - 0.015, z, apron, 0.04, apron, 0xb7b6a6);
     stamp(forms.pavement, x, h + 0.001, z, width, 0.025, width, asphalt);
   }
   if (elevated && (cell[road.span.axis] - road.span[road.span.axis]) % 3 === 0) {
@@ -452,13 +490,13 @@ function renderRoad(map, forms, city, cell, signals) {
       stamp(mesh, x + dx * along - dz * side, h + rise * along + lift,
         z + dz * along + dx * side, length * Math.hypot(1, rise), thick, across, color, angle, roll);
     };
-    draw(forms.pavement, 0.25, 0, -0.011, 0.505, 0.038, apron, 0xaaa99c);
+    draw(forms.pavement, 0.25, 0, -0.011, 0.505, 0.038, apron, 0xb7b6a6);
     draw(forms.pavement, 0.25, 0, 0.008, 0.505, 0.023, width, asphalt);
     if (elevated) for (const side of [-1, 1]) draw(forms.paint, 0.25, side * (apron / 2 - 0.018), 0.054, 0.51, 0.09, 0.026, 0xc9c6b6);
-    if (!junction || !lit) draw(forms.paint, 0.37, 0, 0.025, 0.21, 0.005, 0.014, 0xe7d69c);
-    if (count === 2) for (const side of [-1, 1]) draw(forms.paint, 0.39, side * 0.20, 0.025, 0.15, 0.005, 0.012, 0xe8e5d5);
+    if (!junction || !lit) draw(forms.paint, 0.37, 0, 0.029, 0.24, 0.005, 0.027, 0xf4dfa3);
+    if (count === 2) for (const side of [-1, 1]) draw(forms.paint, 0.39, side * 0.20, 0.029, 0.18, 0.005, 0.023, 0xf0eee1);
     if (lit) {
-      draw(forms.paint, 0.46, -width / 4, 0.025, 0.026, 0.005, width * 0.45, 0xf3efe0);
+      draw(forms.paint, 0.46, -width / 4, 0.030, 0.039, 0.005, width * 0.45, 0xf3efe0);
       const side = -apron / 2;
       const px = x + dx * 0.43 - dz * side, pz = z + dz * 0.43 + dx * side;
       const base = h + rise * 0.43;
@@ -1098,14 +1136,19 @@ export function createTownScene(viewport, minimap) {
   let viewportChanged = true;
   const vehiclePoints = new Map();
   const lastVehiclePoints = new Map();
+  let vehiclesMoving = false;
   const projectPoint = new THREE.Vector3();
   const center = new THREE.Vector3(map.center.x, 0.25, map.center.y);
   const renderTarget = new THREE.Vector3();
   let previousView = null;
+  const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+  const waterFrustum = new THREE.Frustum();
+  const viewProjection = new THREE.Matrix4();
+  let waterInView = false;
 
   function resize() {
     const { clientWidth, clientHeight } = viewport;
-    const ratio = Math.min(devicePixelRatio, 1.7, Math.sqrt(2_400_000 / Math.max(1, clientWidth * clientHeight)));
+    const ratio = Math.min(devicePixelRatio, 2, Math.max(1, Math.sqrt(5_500_000 / Math.max(1, clientWidth * clientHeight))));
     if (bounds.width !== clientWidth || bounds.height !== clientHeight || ratio !== renderer.getPixelRatio()) {
       bounds = { width: Math.max(1, clientWidth), height: Math.max(1, clientHeight) };
       renderer.setPixelRatio(ratio);
@@ -1506,11 +1549,13 @@ export function createTownScene(viewport, minimap) {
 
   function vehicleEntry(id, vehicle, kind) {
     const current = vehicle.position ?? vehicle.trip?.route?.[vehicle.trip.index];
-    const parked = ['bus', 'rail', 'metro'].includes(kind) && ['dwelling', 'blocked'].includes(vehicle.status);
+    const parked = kind === 'car' || ['bus', 'rail', 'metro'].includes(kind) && ['dwelling', 'blocked'].includes(vehicle.status);
     if (!current || !vehicle.trip && !parked) return;
     const previous = lastVehiclePoints.get(id);
     const from = previous?.current, next = vehicle.trip?.route[vehicle.trip.index + 1];
-    const heading = from && (from.x !== current.x || from.y !== current.y) ? Math.atan2(current.x - from.x, current.y - from.y) :
+    const moved = from && (from.x !== current.x || from.y !== current.y);
+    if (moved) vehiclesMoving = true;
+    const heading = moved ? Math.atan2(current.x - from.x, current.y - from.y) :
       previous?.heading ?? (next ? Math.atan2(next.x - current.x, next.y - current.y) : 0);
     vehiclePoints.set(id, { id, current, previous: from ?? current, heading, vehicle, kind });
   }
@@ -1519,6 +1564,7 @@ export function createTownScene(viewport, minimap) {
     lastVehiclePoints.clear();
     for (const [id, value] of vehiclePoints) lastVehiclePoints.set(id, value);
     vehiclePoints.clear();
+    vehiclesMoving = false;
     if (!city?.simulation) return;
     for (const truck of city.simulation.trucks ?? []) vehicleEntry(truck.id, truck, 'truck');
     for (const cargo of city.industry?.shipments ?? []) vehicleEntry(`cargo-${cargo.id}`, cargo, 'cargo');
@@ -1526,7 +1572,13 @@ export function createTownScene(viewport, minimap) {
     for (const vehicle of getTransitVehicles(city)) vehicleEntry(`bus-${vehicle.id}`, vehicle, vehicle.mode ?? 'bus');
     for (const family of city.simulation.families ?? []) {
       if (family.trip) vehicleEntry('family-' + family.id, family, family.trip.mode === 'walk' ? 'walk' : 'car');
-      for (const member of family.members ?? []) if (member.trip?.mode !== 'transit') vehicleEntry('member-' + member.id, member, member.trip?.mode === 'walk' ? 'walk' : 'car');
+      for (const member of family.members ?? []) {
+        if (member.trip?.mode === 'walk') vehicleEntry('member-' + member.id, member, 'walk');
+      }
+      if (family.state === 'resident' && family.car?.position) {
+        const driver = family.members.find(member => member.id === family.car.memberId && member.trip?.mode === 'car');
+        vehicleEntry('car-' + family.id, driver ?? family.car, 'car');
+      }
     }
     changed = true;
   }
@@ -1534,6 +1586,7 @@ export function createTownScene(viewport, minimap) {
   function clearVehicles() {
     vehiclePoints.clear();
     lastVehiclePoints.clear();
+    vehiclesMoving = false;
     forms.vehicles.count = forms.subwayCars.count = 0;
     changed = true;
   }
@@ -1548,7 +1601,7 @@ export function createTownScene(viewport, minimap) {
       const heading = point.heading;
       const road = city.roads[cellKey(current.x, current.y)];
       const count = directionalLanes(road, current.deck);
-      const offset = kind === 'walk' ? count * 0.20 + 0.036 : kind === 'rail' || kind === 'metro' ? 0.09 : 0.10 + (vehicle.trip?.lane ?? 0) * 0.20;
+      const offset = kind === 'walk' ? count * 0.20 + 0.036 : kind === 'rail' || kind === 'metro' ? 0.09 : kind === 'car' && !vehicle.trip ? count * 0.20 + 0.05 : 0.10 + (vehicle.trip?.lane ?? 0) * 0.20;
       const x = THREE.MathUtils.lerp(previous.x, current.x, t) + 0.5 - Math.cos(heading) * offset;
       const y = THREE.MathUtils.lerp(previous.y, current.y, t) + 0.5 + Math.sin(heading) * offset;
       const h = kind === 'metro' ? 0.065 : THREE.MathUtils.lerp(roadHeight(map, city, previous), roadHeight(map, city, current), t);
@@ -1589,7 +1642,7 @@ export function createTownScene(viewport, minimap) {
     let nearest = null;
     let minDistance = 13;
     for (const point of vehiclePoints.values()) {
-      if (!point.drawing || !['truck', 'cargo'].includes(point.kind)) continue;
+      if (!point.drawing || !['truck', 'cargo', 'car'].includes(point.kind)) continue;
       const { x, y, h } = point.drawing;
       projectPoint.set(x, h + 0.3, y).project(camera);
       const distance = Math.hypot(px - (projectPoint.x * 0.5 + 0.5) * bounds.width, py - (0.5 - projectPoint.y * 0.5) * bounds.height);
@@ -1602,7 +1655,15 @@ export function createTownScene(viewport, minimap) {
   }
 
   function draw(progress, moving) {
-    if (!changed && (!moving || !vehiclePoints.size && !windmills.length)) return;
+    if (terrain && viewportChanged) {
+      waterFrustum.setFromProjectionMatrix(viewProjection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+      waterInView = terrain.waterGroup.children.some(mesh => waterFrustum.intersectsObject(mesh));
+    }
+    const animateWater = terrain && !underground && waterInView && !reducedMotion.matches;
+    if (!changed && (!moving || !vehiclesMoving && !windmills.length && !animateWater)) return;
+    if (animateWater) {
+      for (const mesh of terrain.waterGroup.children) mesh.material.uniforms.waveTime.value = (city.step + progress) / 12;
+    }
     if (city && lampStep !== city.step) {
       lampStep = city.step;
       lamps.count = 0;
@@ -1624,7 +1685,7 @@ export function createTownScene(viewport, minimap) {
       }
       upload([rotors]);
     }
-    if (vehiclePoints.size > 0 || forms.vehicles.count > 0 || forms.subwayCars.count > 0) renderVehicles(progress);
+    if ((changed || vehiclesMoving) && (vehiclePoints.size || forms.vehicles.count || forms.subwayCars.count)) renderVehicles(progress);
     const vehicle = vehiclePoints.get(selected?.vehicleId)?.drawing;
     fitTextAt(!underground && tier !== 'near', labels.lake, bounds, projectPoint.copy(positionAt(map, map.opening ? 47 : 30, map.opening ? 17 : 5, 0.10)), camera, 39);
     if (map.opening) fitTextAt(!underground && tier !== 'near', labels.sea, bounds, projectPoint.copy(positionAt(map, 59, 20, 0.12)), camera, 39);

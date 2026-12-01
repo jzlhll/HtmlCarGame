@@ -479,6 +479,15 @@ function previewDemolition(city, { start, underground, targetLayer }, end) {
       zone,
       impacts: { ...demolitionImpacts(city, projected), residents },
       requiresOccupiedConfirmation: residents > 0,
+      businessLoss: building && ['industrial', 'commercial'].includes(building.type) ? {
+        stock: building.stock ?? 0,
+        employees: (city.simulation?.families ?? []).flatMap(family => family.members).filter(member => member.jobId === building.id).length,
+        shoppers: (city.simulation?.families ?? []).filter(family => family.shopId === building.id).length,
+        reserved: (city.simulation?.orders ?? []).filter(order => order.storeId === building.id).reduce((sum, order) => sum + order.reserved, 0),
+        orders: (city.simulation?.orders ?? []).filter(order => order.storeId === building.id).reduce((sum, order) => sum + order.remaining, 0),
+        retained: (city.simulation?.trucks ?? []).filter(truck => truck.factoryId === building.id || truck.trip?.targetId === building.id)
+          .reduce((sum, truck) => sum + (truck.shipment?.quantity ?? 0), 0),
+      } : null,
       removedCargo: building?.plant ? Object.values(building.plant.stock).reduce((a, b) => a + b, 0) +
         city.industry.shipments.filter(t => t.from === building.id || t.to === building.id).reduce((a, t) => a + t.quantity, 0) : 0,
       maintenanceDelta: building ? -BUILDING_TYPES[building.type].maintenance : 0,
@@ -580,7 +589,7 @@ function previewRestriction(city, { start, axis, enabled }, end) {
     }
   }
   if (conflicts.length) return plan(false, conflicts[0].reason, cells, { conflicts });
-  const impacts = enabled ? getFreightRestrictionImpact({ ...city, roads }, cells) : { forced: false, trucks: [] };
+  const impacts = enabled ? getFreightRestrictionImpact({ ...city, roads }, changedCells, city) : { forced: false, trucks: [] };
   const advisory = impacts.forced ? '这里是唯一可通车路径，穿行货车仍需通行' : '';
   return plan(true, '', cells, { roads, changedCells, impacts, advisory });
 }

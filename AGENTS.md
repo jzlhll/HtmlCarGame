@@ -11,6 +11,11 @@
 
 各工程独立维护依赖、启动脚本、文档和开发规则；进入对应目录后按其 `AGENTS.md` 和文档入口处理。
 
+# GitHub 推送
+
+- 本仓库的 `origin` 指向 `github.com/jzlhll/HtmlCarGame`。用户要求 `push` 或 `commit & push` 时，即已授权使用本机 GitHub CLI 的 `jzlhll` 账号将本次任务的提交推送到目标分支，无需再次询问账号、仓库或普通推送权限。
+- 推送前用 `git remote get-url --push origin` 核对目标仓库，并用本机 `gh` 核对身份和权限。若当前账号不同，使用 `gh auth switch --hostname github.com --user jzlhll` 切换。需要验证时，使用 `gh api user --jq .login` 和 `gh repo view jzlhll/HtmlCarGame --json viewerPermission`。HTTPS 推送使用 `gh auth git-credential` 提供凭据。
+
 # 图片资源
 
 - 各项目新增或替换 PNG、JPG/JPEG、WebP、AVIF 等 TinyPNG 支持的图片资源时，提交前使用 [TinyPNG](https://tinypng.com/) 网站压缩一次，以下载结果替换原文件；已压缩且内容未变的图片不重复压缩。

@@ -92,8 +92,7 @@ export function createTransitUi({
     const today = Math.floor((city.step + 720) / 2880) * 2880 - 720;
     for (const { member, home, business } of candidates.slice(0, 24)) {
       const route = getRoadRoute(city, home.roadCell, business.roadCell);
-      if (!route) continue;
-      const walking = (route.length - 1) * 2 + 4;
+      const walking = route ? (route.length - 1) * 2 + 4 : Infinity;
       const opening = WORK_START[business.type];
       const cutoff = today + opening - 4;
       const arriveBy = cutoff > city.step ? cutoff : cutoff + 2880;
@@ -102,7 +101,7 @@ export function createTransitUi({
       });
       if (!trip || trip.lineId !== proposedLineId) continue;
       const row = document.createElement('p');
-      row.textContent = `居民 ${member.id} · ${home.address} → ${business.address} · 步行 ${walking / 2} 分钟，乘车含步行和候车 ${trip.duration / 2} 分钟 · ${formatStep(trip.boardAt)}上车`;
+      row.textContent = `居民 ${member.id} · ${home.address} → ${business.address} · ${route ? `步行 ${walking / 2} 分钟` : '两地道路不连通'}，乘车含步行和候车 ${trip.duration / 2} 分钟 · ${formatStep(trip.boardAt)}上车`;
       details.push(row.outerHTML);
       if (details.length === 3) break;
     }

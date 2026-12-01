@@ -146,7 +146,7 @@ function complaintEntries(city, clock, bridge) {
     };
     if (family && !entry.households.includes(family.id)) {
       entry.households.push(family.id);
-      entry.affected.push({ familyId: family.id, homeId: home.id, address: home.address, firstStep: since, objectId });
+      entry.affected.push({ familyId: family.id, homeId: home.id, address: home.address, position: home.entrance, firstStep: since, objectId });
     }
     if (since < entry.firstStep) {
       entry.firstStep = since;

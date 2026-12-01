@@ -138,7 +138,8 @@ export function scheduleServices(city, clock, bridge) {
 
 export function arriveAtService(city, family, member, trip, { day, time }, bridge) {
   if (trip.kind === 'school') {
-    if (time >= SCHOOL_START && time < SCHOOL_END && (member.schoolId === trip.targetId ||
+    const school = bridge.building(trip.targetId);
+    if (school?.type === 'school' && bridge.hasWater(school) && time >= SCHOOL_START && time < SCHOOL_END && (member.schoolId === trip.targetId ||
       member.temporarySchoolId === trip.targetId && member.temporarySchoolDay === day)) member.schoolDay = day;
     else bridge.sendHome(family, member);
   } else if (trip.kind === 'park') {

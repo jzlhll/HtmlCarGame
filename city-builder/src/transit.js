@@ -2,7 +2,7 @@ import { inspectTransitRoute, planStation, railMode, stationEntrance, stationIss
 export { transitPath, TRANSIT_NAMES } from './transit-routes.js';
 import { groundRoad, hasRoad } from './infrastructure.js';
 import { adjacentCells, cellKey, isMapCell } from './terrain.js';
-import { getRoadDistance } from './world-networks.js';
+import { getRoadDistance, getRoadNeighbors } from './world-networks.js';
 import { recordTransaction } from './world.js';
 import { getVehicleTravel, getVehicleTravelSteps, lineMaintenance, markLineChange, recordLineTraffic, registerLineTraffic } from './traffic.js';
 
@@ -168,6 +168,7 @@ function legTrip(city, vehicle, target) {
 }
 
 function readyVehicle(vehicle) {
+  delete vehicle.platformFrom;
   vehicle.status = 'ready';
   vehicle.trip = null;
   vehicle.departure = null;
@@ -261,6 +262,13 @@ function departLeg(city, transit, line, vehicle) {
   const target = transit.stations.find((station) => station.id === stationId);
   const trip = legTrip(city, vehicle, target);
   if (!trip) return false;
+  if (railMode(vehicle.mode) && vehicle.status === 'dwelling' && trip.route.length > 1) {
+    const next = trip.route[1], p = vehicle.position;
+    const departureBlock = railBlock(city, vehicle.mode, p, next.x - p.x, next.y - p.y);
+    const arrivalBlock = occupiedRailBlock(city, vehicle);
+    if (arrivalBlock !== departureBlock && !getTransitVehicles(city).some(other =>
+      other !== vehicle && occupiedRailBlock(city, other) === departureBlock)) delete vehicle.platformFrom;
+  }
   vehicle.status = 'moving';
   vehicle.nextIndex = nextIndex;
   vehicle.trip = trip;
@@ -480,6 +488,7 @@ function startApproach(city, passenger, plan, offset, preserveOrder = false) {
   const entry = stationEntrance(station, mode);
   if (sameCell(entry, passenger.position) && offset === 0) {
     passenger.phase = 'waiting';
+    passenger.waitingForRoad = false;
     passenger.queueStep ??= city.step;
     return;
   }
@@ -550,6 +559,27 @@ function addDeparture(line, planned, actual, vehicleId, reason) {
   }
 }
 
+function railBlock(city, mode, point, dx, dy) {
+  const tracks = tracksFor(city, mode);
+  const junction = adjacentCells(point).filter(p => tracks[cellKey(p.x, p.y)]).length > 2;
+  return mode + '/' + cellKey(point.x, point.y) + (junction ? '' : '/' + dx + ',' + dy);
+}
+
+function occupiedRailBlock(city, vehicle) {
+  if (vehicle.status === 'ready' || !railMode(vehicle.mode) || !vehicle.position) return null;
+  const { position, trip } = vehicle;
+  // 旧存档缺少进站方向，从上一站恢复站台区段。
+  if (!vehicle.platformFrom && vehicle.status === 'dwelling' && vehicle.index > 0) {
+    const last = city.transit.stations.find(stop => stop.id === vehicle.itinerary[vehicle.index - 1]?.stationId);
+    const station = city.transit.stations.find(stop => stop.id === vehicle.itinerary[vehicle.index]?.stationId);
+    if (last && sameCell(station, position)) vehicle.platformFrom = transitPath(city, last, station, vehicle.mode)?.at(-2);
+  }
+  const from = trip?.route[trip.index - 1] ?? vehicle.platformFrom;
+  if (from) return railBlock(city, vehicle.mode, position, position.x - from.x, position.y - from.y);
+  const next = trip?.route[1];
+  return next ? railBlock(city, vehicle.mode, position, next.x - position.x, next.y - position.y) : null;
+}
+
 function advanceLine(city, transit, line) {
   for (const vehicle of line.vehicles) {
     if (vehicle.status === 'dwelling' && city.step >= vehicle.dwellUntil && !departLeg(city, transit, line, vehicle)) {
@@ -569,10 +599,19 @@ function advanceLine(city, transit, line) {
     const vehicle = line.vehicles.find((item) => item.status === 'ready');
     if (!vehicle) break;
 
-    line.stopIds = line.pendingStopIds ?? line.stopIds;
+    const stopIds = line.pendingStopIds ?? line.stopIds;
+    const origin = transit.stations.find(({ id }) => id === stopIds[0]);
+    if (railMode(line.mode)) {
+      const second = transit.stations.find(({ id }) => id === stopIds[1]);
+      const next = transitPath(city, origin, second, line.mode)?.[1];
+      if (next) {
+        const platform = railBlock(city, line.mode, origin, next.x - origin.x, next.y - origin.y);
+        if (getTransitVehicles(city).some(other => occupiedRailBlock(city, other) === platform)) break;
+      }
+    }
+    line.stopIds = stopIds;
     line.pendingStopIds = null;
-    vehicle.itinerary = itineraryFor(line.stopIds);
-    const origin = transit.stations.find(({ id }) => id === line.stopIds[0]);
+    vehicle.itinerary = itineraryFor(stopIds);
     vehicle.position = { x: origin.x, y: origin.y };
     vehicle.index = 0;
     vehicle.departure = planned;
@@ -621,8 +660,9 @@ export function synchronizeTransit(city) {
     const line = transit.lines.find(({ id }) => id === passenger.plan?.lineId);
     if (['approach', 'waiting'].includes(passenger.phase) && !planStillRides(city, transit, line, passenger)) {
       replanWaiting(city, passenger);
-    } else if (passenger.waitingForRoad || ['approach', 'egress', 'fallback'].includes(passenger.phase)
-      && !passenger.walk.slice(passenger.walkIndex).every(p => hasRoad(city.roads, p))) {
+    } else if (['approach', 'egress', 'fallback'].includes(passenger.phase) && (passenger.waitingForRoad
+      || !passenger.walk.slice(passenger.walkIndex).every((p, i, path) => hasRoad(city.roads, p)
+        && (!i || getRoadNeighbors(city.roads, path[i - 1], city.mapId).some(next => sameCell(next, p)))))) {
       passenger.position = [passenger.position, ...passenger.walk.slice(0, passenger.walkIndex + 1).reverse()]
         .find(point => hasRoad(city.roads, point)) ?? passenger.position;
       beginWalk(city, passenger, passenger.target, passenger.phase);
@@ -638,31 +678,40 @@ export function advanceTransit(city, occupiedCrossings = new Set()) {
   for (const passenger of transit.passengers) advancePassenger(city, passenger);
   for (const line of transit.lines) advanceLine(city, transit, line);
   const vehicles = getTransitVehicles(city);
-  const railVehicles = vehicles.filter(v => railMode(v.mode) && v.trip);
-  const occupied = new Set();
-  const block = (v, a, b) => {
-    const tracks = tracksFor(city, v.mode);
-    const junction = adjacentCells(b).filter(p => tracks[cellKey(p.x, p.y)]).length > 2;
-    return v.mode + '/' + cellKey(b.x, b.y) + (junction ? '' : '/' + (b.x - a.x) + ',' + (b.y - a.y));
-  };
+  const railVehicles = vehicles.filter(v => railMode(v.mode) && v.status !== 'ready');
+  const occupied = new Map();
+  const held = new Map();
   for (const v of railVehicles) {
-    const prev = v.trip.route[v.trip.index - 1];
-    if (prev) occupied.add(block(v, prev, v.position));
+    const key = occupiedRailBlock(city, v);
+    if (key) {
+      held.set(v, key);
+      occupied.set(key, (occupied.get(key) ?? 0) + 1);
+    }
   }
   for (const v of railVehicles) {
     const t = v.trip;
-    if (city.step < t.nextMoveStep) continue;
+    if (!t || city.step < t.nextMoveStep) continue;
     const next = t.route[t.index + 1];
     if (next) {
-      const ahead = block(v, v.position, next);
+      const ahead = railBlock(city, v.mode, next, next.x - v.position.x, next.y - v.position.y);
       if (occupied.has(ahead) || v.mode === 'rail' && occupiedCrossings.has(cellKey(next.x, next.y))) continue;
-      if (t.index) occupied.delete(block(v, t.route[t.index - 1], v.position));
-      occupied.add(ahead);
+      const key = held.get(v);
+      if (key) {
+        const count = occupied.get(key);
+        if (count > 1) occupied.set(key, count - 1);
+        else occupied.delete(key);
+      }
+      delete v.platformFrom;
+      occupied.set(ahead, 1);
       v.position = next;
       t.index++;
       t.nextMoveStep = city.step + 1;
     }
-    if (t.index === t.route.length - 1) { v.trip = null; arriveTransitVehicle(city, v); }
+    if (t.index === t.route.length - 1) {
+      v.platformFrom = t.route[t.index - 1] ?? v.platformFrom;
+      v.trip = null;
+      arriveTransitVehicle(city, v);
+    }
   }
   for (const passenger of transit.passengers) {
     if (passenger.phase === 'aboard') passenger.position = vehicles.find(({ id }) => id === passenger.vehicleId).position;
@@ -672,8 +721,8 @@ export function advanceTransit(city, occupiedCrossings = new Set()) {
     if (line) line.statistics.delivered += 1;
   }
 
-  const updates = transit.passengers.map(({ memberId, kind, targetId, position, phase, startedStep, arrived, hasBoarded, completionLine }) => ({
-    memberId, kind, targetId, position, startedStep, hasBoarded, lineId: completionLine, status: arrived ? 'arrived' : phase,
+  const updates = transit.passengers.map(({ memberId, kind, targetId, position, phase, waitingForRoad, startedStep, arrived, hasBoarded, completionLine }) => ({
+    memberId, kind, targetId, position, startedStep, hasBoarded, waitingForRoad, lineId: completionLine, status: arrived ? 'arrived' : phase,
   }));
   transit.passengers = transit.passengers.filter((passenger) => !passenger.arrived);
   transit.step = city.step;
@@ -731,6 +780,8 @@ export function validateTransit(city) {
         || (vehicle.mode ?? 'bus') !== (line.mode ?? 'bus') || vehicle.passengers.length > capacity(line.mode) || !Array.isArray(vehicle.itinerary)
         || !vehicle.itinerary.every((item) => stationIds.has(item?.stationId) && [0, 1, -1].includes(item.direction))
         || !integer(vehicle.index) || (vehicle.nextIndex !== null && !integer(vehicle.nextIndex))) return false;
+      if (vehicle.platformFrom != null && (!validCell(vehicle.platformFrom) || !validCell(vehicle.position)
+        || Math.abs(vehicle.platformFrom.x - vehicle.position.x) + Math.abs(vehicle.platformFrom.y - vehicle.position.y) !== 1)) return false;
       if (vehicle.status === 'moving') {
         const trip = vehicle.trip;
         if (!validObject(trip) || trip.mode !== (line.mode ?? 'bus') || trip.kind !== 'transit' || !Array.isArray(trip.route)
@@ -751,6 +802,22 @@ export function validateTransit(city) {
       || !['approach', 'waiting', 'aboard', 'egress', 'fallback'].includes(passenger.phase)
       || (passenger.phase === 'aboard' ? seats.get(passenger.memberId) !== passenger.vehicleId || !passenger.vehicleId
         : seats.has(passenger.memberId) || passenger.vehicleId !== null)) return false;
+    if (['approach', 'egress', 'fallback'].includes(passenger.phase)) {
+      const { walk, walkIndex, waitingForRoad, target } = passenger;
+      if (!Array.isArray(walk) || !integer(walkIndex) || !integer(passenger.walkAt)
+        || !validCell(target) || typeof waitingForRoad !== 'boolean') return false;
+      if (waitingForRoad) {
+        if (walk.length || walkIndex) return false;
+      } else {
+        if (walkIndex >= walk.length || !walk.every(validCell) || !sameCell(walk[walkIndex], passenger.position)
+          || !sameCell(walk.at(-1), target) || !hasRoad(city.roads, passenger.position)) return false;
+        for (let i = 1; i < walk.length; i++) {
+          const from = walk[i - 1], to = walk[i];
+          if (Math.abs(from.x - to.x) + Math.abs(from.y - to.y) !== 1) return false;
+          if (i > walkIndex && !getRoadNeighbors(city.roads, from, city.mapId).some(next => sameCell(next, to))) return false;
+        }
+      }
+    }
     const member = members.get(passenger.memberId);
     if (passenger.targetId !== member.trip.targetId || passenger.kind !== member.trip.kind) return false;
     if (['approach', 'waiting', 'aboard'].includes(passenger.phase)) {
@@ -758,6 +825,12 @@ export function validateTransit(city) {
       if (!validObject(plan) || !lineIds.has(plan.lineId) || !stationIds.has(plan.fromStopId) || !stationIds.has(plan.toStopId)
         || !integer(plan.plannedStep) || !integer(plan.boardAt) || ![1, -1].includes(plan.direction)) return false;
     }
+    if (passenger.phase === 'approach') {
+      const station = transit.stations.find(stop => stop.id === passenger.plan.fromStopId);
+      const line = transit.lines.find(line => line.id === passenger.plan.lineId);
+      if (!sameCell(passenger.target, stationEntrance(station, line.mode))) return false;
+    } else if (['egress', 'fallback'].includes(passenger.phase) && !sameCell(passenger.target, passenger.destination)) return false;
+    if (!sameCell(passenger.destination, member.trip.target)) return false;
     passengerIds.add(passenger.memberId);
   }
   return passengerIds.size === members.size && [...seats.keys()].every((id) => passengerIds.has(id));

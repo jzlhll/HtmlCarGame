@@ -114,6 +114,8 @@
           <button id="detail-education" class="text-button" type="button" hidden>查看教育总览</button>
           <button id="detail-sale" class="text-button" type="button" hidden>查看首笔成交</button>
           <button id="detail-focus" class="text-button" type="button"><svg><use href="#icon-pin"/></svg><span>拉近查看</span></button>
+          <button id="detail-car-home" class="text-button" type="button" hidden>定位住址</button>
+          <button id="detail-car-target" class="text-button" type="button" hidden>定位目的地</button>
           <button id="detail-vehicle" class="text-button" type="button" hidden><svg><use href="#icon-truck"/></svg><span>追踪货车</span></button>
           <button id="detail-rescue" class="text-button" type="button" hidden><svg><use href="#icon-road"/></svg><span>预览市政救助</span></button>
           <button id="detail-layer" class="text-button" type="button"><svg><use href="#icon-layers"/></svg><span>查看管网</span></button>
@@ -134,6 +136,7 @@
         <div class="preview-titles"><strong id="preview-title"></strong><span id="preview-cost"></span></div>
         <p id="preview-message" aria-live="polite"></p>
         <label id="street-lettering" class="street-lettering" hidden>牌面文字<input id="street-text" type="text" autocomplete="off" placeholder="最多十二个字符"></label>
+        <label id="zone-limit" class="zone-limit" hidden>本批最多资助 <input id="zone-limit-input" type="number" min="0" step="1" placeholder="不限"> 栋</label>
         <div id="preview-options" class="preview-options"></div>
         <div class="preview-actions">
           <button id="cancel-build" class="secondary-button" type="button">取消落点</button>

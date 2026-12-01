@@ -13,6 +13,7 @@ import {
 } from './world.js';
 import { getRoadDistance, getRoadNeighbors } from './world-networks.js';
 import { compareFreightSources, freightNeedsDetour, getFreightRoute, getVehicleTravel, getVehicleTravelSteps, recordLineTraffic, recordRoadPass, settleTrafficDay } from './traffic.js';
+import { railMode, stationEntrance } from './transit-routes.js';
 import { createStaffingForecast } from './staffing-forecast.js';
 import { advanceUtilities, synchronizeUtilities } from './utilities.js';
 import {
@@ -359,26 +360,50 @@ function workersIn(city, buildingId) {
   );
 }
 
-function availableJobs(city, market) {
+function availableJobs(city, lot) {
   const { byId } = topology(city);
+  const market = marketFor(city, lot.roadCell);
+  const railEmployment = city.transit?.lines.some(line => railMode(line.mode) && line.status === 'operating')
+    ? employmentMarkets(city) : null;
+  const connectedMarket = railEmployment?.(lot.roadCell);
+  const reachable = (from, to) => marketFor(city, from) === marketFor(city, to)
+    || Boolean(railEmployment && railEmployment(from) === connectedMarket && railEmployment(to) === connectedMarket
+      && planTransit(city, from, to, { groundDuration: Infinity }));
+  const openings = [];
   let jobs = 0;
   for (const building of byId.values()) {
-    if (!WORK_START[building.type] || marketFor(city, building.roadCell) !== market) continue;
-    jobs += WORK_CAPACITY[building.type] - workersIn(city, building.id).length;
+    if (!WORK_START[building.type] || !reachable(lot.roadCell, building.roadCell)) continue;
+    const free = WORK_CAPACITY[building.type] - workersIn(city, building.id).length;
+    if (free > 0) {
+      jobs += free;
+      openings.push(building.roadCell);
+    }
   }
-  for (const family of householdDemand(city, market, true)) {
-    if (family.initial && family.state === 'reserved') continue;
-    jobs -= family.members.filter(member => member.role === 'worker' && member.jobId === null).length;
+  if (!jobs) return 0;
+  for (const family of city.simulation.families) {
+    if (family.state !== 'resident' && !(family.state === 'reserved' && !family.initial)) continue;
+    const seeking = family.members.filter(member => member.role === 'worker' && member.jobId === null).length;
+    if (!seeking) continue;
+    const home = byId.get(family.buildingId)?.roadCell;
+    if (marketFor(city, home) === market || railEmployment && openings.some(point => reachable(home, point))) jobs -= seeking;
+    if (jobs <= 0) return 0;
   }
   return Math.max(0, jobs);
 }
 
-function migrationReason(city, family, lot) {
+function needsRestart(city) {
+  const families = city.simulation.families;
+  return !families.some(family => family.state === 'resident' || family.state === 'reserved')
+    && families.some(family => family.arrivedStep != null);
+}
+
+function migrationReason(city, family, lot, restart = needsRestart(city)) {
+  if (restart) return { allowed: family.members.some(member => member.role === 'worker'), transition: false };
   if (family.initial) return { allowed: true, transition: false };
   const { time, day } = period(city.step);
   if (time < INITIAL_TIME || !streetAllowsAdmission(city, lot, day)) return { allowed: false, transition: false };
   const market = marketFor(city, lot.roadCell);
-  if (availableJobs(city, market) > 0) return { allowed: true, transition: false };
+  if (availableJobs(city, lot) > 0) return { allowed: true, transition: false };
   const { byId } = topology(city);
   const hasStore = [...byId.values()].some(building => building.type === 'commercial' &&
     building.status === 'open' && marketFor(city, building.roadCell) === market);
@@ -407,6 +432,7 @@ function zoneAvailable(city, zone) {
 function approveHousing(city) {
   const candidates = city.simulation.families.filter(family => family.state === 'candidate');
   if (!candidates.length) return false;
+  let restart = needsRestart(city);
   let changed = false;
   const housing = city.buildings.filter(building => building.type === 'residential');
   const lots = city.zones.filter(zone => zone.type === 'residential' && zoneAvailable(city, zone));
@@ -416,10 +442,14 @@ function approveHousing(city) {
     let building = buildingExists ? lot : null;
     const suites = building?.suites ?? [null, null];
     for (let index = 0; index < suites.length; index += 1) {
-      if (suites[index] !== null || building?.reservedSuites[index] != null || building?.vacancyReasons[index] != null) continue;
+      if (suites[index] !== null || building?.reservedSuites[index] != null || building?.vacancyReasons[index] != null && !restart) continue;
       const { networkId, free } = capacityAt(city, lot);
-      const candidate = candidates.find(family => family.state === 'candidate' && family.members.length <= free &&
-        migrationReason(city, family, lot).allowed);
+      let admission;
+      const candidate = candidates.find(family => {
+        if (family.state !== 'candidate' || family.members.length > free) return false;
+        admission = migrationReason(city, family, lot, restart);
+        return admission.allowed;
+      });
       if (!candidate) continue;
       if (!building) {
         if (!zoneAvailable(city, lot)) break;
@@ -430,7 +460,9 @@ function approveHousing(city) {
         building.reservedSuites = [null, null];
         building.vacancyReasons = [null, null];
       }
-      reserveFamily(city, candidate, building, index, networkId, migrationReason(city, candidate, lot).transition);
+      building.vacancyReasons[index] = null;
+      reserveFamily(city, candidate, building, index, networkId, admission.transition);
+      restart = false;
       changed = true;
     }
   }
@@ -585,6 +617,7 @@ function beginTransitTrip(city, member, kind, target, plan) {
 
   beginTrip(city, member, kind, target.id, target.roadCell, 'transit', member.position);
   member.trip.waiting = true;
+  member.trip.waitingSince = null;
   member.trip.route = [];
   return true;
 }
@@ -925,11 +958,11 @@ export function assignFreight(city) {
 
 function commutePlan(city, family, member, destination) {
   const distance = getRoadDistance(city, member.position, destination.roadCell);
-  if (!Number.isFinite(distance)) return null;
-  const mode = distance > 6 && family.car?.memberId === null &&
+  const reachableByRoad = Number.isFinite(distance);
+  const mode = reachableByRoad && distance > 6 && family.car?.memberId === null &&
     samePoint(family.car.position, member.position) ? 'car' : 'walk';
   const remembered = member.workHistory;
-  const duration = remembered?.mode === mode && remembered.targetId === destination.id &&
+  const duration = !reachableByRoad ? Infinity : remembered?.mode === mode && remembered.targetId === destination.id &&
     samePoint(remembered.origin, member.position) ? remembered.duration
       : mode === 'car' ? getVehicleTravel(city, member.position, destination.roadCell).steps : distance * 2;
   const { start } = period(city.step);
@@ -938,19 +971,37 @@ function commutePlan(city, family, member, destination) {
     groundDuration: duration + (mode === 'walk' ? 4 : 0),
   });
   if (transit) return { mode: 'transit', duration: transit.duration, transit };
-  return { mode, duration };
+  return reachableByRoad ? { mode, duration } : null;
 }
 
-function workplaceCapacity(building) {
-  return WORK_CAPACITY[building.type];
+function employmentMarkets(city) {
+  const parents = new Map();
+  const root = market => {
+    while (parents.has(market)) market = parents.get(market);
+    return market;
+  };
+  const stations = new Map((city.transit?.stations ?? []).map(stop => [stop.id, stop]));
+  for (const line of city.transit?.lines ?? []) {
+    if (!railMode(line.mode) || line.status !== 'operating') continue;
+    for (const stops of [line.stopIds, line.pendingStopIds].filter(Boolean)) {
+      let first = null;
+      for (const id of stops) {
+        const market = root(marketFor(city, stationEntrance(stations.get(id), line.mode)));
+        if (!market) continue;
+        if (first === null) first = market;
+        else if (first !== market) parents.set(market, first);
+      }
+    }
+  }
+  return point => root(marketFor(city, point));
 }
 
 const staffingForecasts = new WeakMap();
 
-function expectedSales(city, market, rows, workplaces, assignments) {
+function expectedSales(city, households, rows, workplaces, assignments) {
   let forecast = staffingForecasts.get(rows);
   if (!forecast) {
-    forecast = createStaffingForecast(city, householdDemand(city, market, false), workplaces, {
+    forecast = createStaffingForecast(city, households, workplaces, {
       clock: period(city.step),
       rules: {
         open: OPEN_SHOP, close: CLOSE_SHOP, shopping: SHOPPING_TIME, workStart: WORK_START, workEnd: WORK_END,
@@ -972,16 +1023,19 @@ function* planJobs(city) {
   const { day, start, time } = period(city.step);
   const { byId } = topology(city);
   const markets = new Map();
+  const employmentMarket = employmentMarkets(city);
   for (const building of city.buildings) {
     if (!WORK_START[building.type] || building.status !== 'open') continue;
-    const market = marketFor(city, building.roadCell);
+    const market = employmentMarket(building.roadCell);
     if (!market) continue;
     if (!markets.has(market)) markets.set(market, []);
     markets.get(market).push(building);
   }
   for (const [market, workplaces] of markets) {
     const rows = [];
-    for (const family of householdDemand(city, market, false)) {
+    const households = city.simulation.families.filter(family => family.state === 'resident'
+      && employmentMarket(byId.get(family.buildingId)?.roadCell) === market);
+    for (const family of households) {
       for (const member of family.members) {
         if (member.role !== 'worker') continue;
         const alreadyStarted = member.shift?.day === day && member.shift.status !== 'planned';
@@ -1015,7 +1069,7 @@ function* planJobs(city) {
       if ((index + 1) % 8 === 0) yield;
     }
     const choicesFor = row => workplaces.filter(target =>
-      (occupancy.get(target.id) ?? 0) < workplaceCapacity(target) &&
+      (occupancy.get(target.id) ?? 0) < WORK_CAPACITY[target.type] &&
       time < WORK_END[target.type] && target !== assignments.get(row.member) && planFor(row, target)
     ).sort((a, b) => ['industrial', 'commercial', 'school'].indexOf(a.type) - ['industrial', 'commercial', 'school'].indexOf(b.type) ||
       row.plans.get(a.id).duration - row.plans.get(b.id).duration);
@@ -1025,7 +1079,7 @@ function* planJobs(city) {
       let bestSales = -1;
       for (const choice of choicesFor(row)) {
         move(row.member, choice);
-        const sales = expectedSales(city, market, rows, workplaces, assignments);
+        const sales = expectedSales(city, households, rows, workplaces, assignments);
         if (sales > bestSales) {
           best = choice;
           bestSales = sales;
@@ -1035,7 +1089,7 @@ function* planJobs(city) {
       }
       if (best) move(row.member, best);
     }
-    let score = expectedSales(city, market, rows, workplaces, assignments);
+    let score = expectedSales(city, households, rows, workplaces, assignments);
     yield;
     while (true) {
       let better = null;
@@ -1046,7 +1100,7 @@ function* planJobs(city) {
         if (!original) continue;
         for (const destination of choicesFor(row)) {
           move(row.member, destination);
-          const sales = expectedSales(city, market, rows, workplaces, assignments);
+          const sales = expectedSales(city, households, rows, workplaces, assignments);
           move(row.member, original);
           if (sales > nextScore) {
             nextScore = sales;
@@ -1465,6 +1519,7 @@ export function synchronizeCity(city) {
         .sort((a, b) => Math.abs(a.x - truck.origin.x) + Math.abs(a.y - truck.origin.y) -
           Math.abs(b.x - truck.origin.x) - Math.abs(b.y - truck.origin.y) || a.y - b.y || a.x - b.x)[0] ?? getOutsideEntry(city);
     }
+    if (!truck.retiring && !truck.trip && !truck.shipment) parkTruck(city, truck);
   }
   simulation.trucks = simulation.trucks.filter(truck => !truck.retiring || truck.shipment);
   for (const family of simulation.families) {
@@ -1539,6 +1594,7 @@ export function* advanceStepInSlices(city) {
       if (current?.member.trip?.mode !== 'transit') continue;
       const { family, member } = current;
       member.position = update.position;
+      member.trip.waitingSince = update.waitingForRoad ? member.trip.waitingSince ?? city.step : null;
       if (update.status !== 'arrived') continue;
       const trip = member.trip;
       member.trip = null;
@@ -1660,7 +1716,7 @@ export function simulationDetails(city, x, y) {
       const candidates = city.simulation.families.filter(family => family.state === 'candidate');
       if (!candidates.length) return ['等待城外登记家庭'];
       if (!candidates.some(family => family.members.length <= free)) return [`供水只余 ${free} 单位，等待可容纳的家庭`];
-      if (!candidates.some(family => family.initial) && !streetAllowsAdmission(city, zone, period(city.step).day)) {
+      if (!needsRestart(city) && !candidates.some(family => family.initial) && !streetAllowsAdmission(city, zone, period(city.step).day)) {
         const rating = streetRating(city, zone, period(city.step).day);
         return [rating.limit ? '本街今天的迁入名额已用完' : `近三个结算日街区均分 ${rating.mean.toFixed(1)}，等待评分回升`];
       }
@@ -1715,7 +1771,11 @@ export function simulationDetails(city, x, y) {
       if (family.relocation) result.push(family.trip?.waiting ? '迁居途中等待道路恢复' : family.relocation.kind === 'leave' ? '正在前往城外' : '已保留新住所，原住址仍然有效');
       for (const member of family.members) {
         const workplace = topology(city).byId.get(member.jobId);
-        const work = member.trip?.kind === 'work' ? (member.trip.waiting ? '通勤等路' : '通勤途中')
+        const passenger = member.trip?.mode === 'transit' && city.transit?.passengers.find(item => item.memberId === member.id);
+        const commute = passenger ? (passenger.waitingForRoad ? '接驳道路中断' : {
+          approach: '步行前往车站', waiting: '候车中', aboard: '乘车中', egress: '步行前往目的地', fallback: '改为步行'
+        }[passenger.phase]) : member.trip?.waiting ? '通勤等路' : '通勤途中';
+        const work = member.trip?.kind === 'work' ? commute
           : member.shift?.status === 'atWork' ? '已到岗' : member.shift?.status === 'complete' ? '已下班' : '待上班';
         const status = workplace ? `${workplace.address} ${work}` : { worker: '求职', child: '未成年', caregiver: '照护', retired: '退休' }[member.role];
         result.push(`居民 ${member.id}，${member.age} 岁，${status}`);
