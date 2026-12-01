@@ -169,7 +169,7 @@ func _draw() -> void:
 			var ripple: float = clampf(float(capture.age) / 0.8, 0, 1)
 			draw_arc(capture.start, lerpf(48, 165, ripple), 0, TAU, 48, Color(0.95, 0.77, 0.42, 0.75 * (1 - ripple)), 3, true)
 		var travel: float = smoothstep(0.22, 1, float(capture.age) / 0.95)
-		var size: Vector2 = Vector2(fish.definition.length * 1.3, fish.definition.length * 0.86) * (1 - travel * 0.95)
+		var size: Vector2 = Vector2(1.3, 0.86) * fish.definition.world_length * (1 - travel * 0.95)
 		draw_set_transform(fish.position, fish.rotation)
 		draw_texture_rect(capture.net_texture, Rect2(-size * 0.5, size), false, Color(0.75, 0.91, 0.89, 0.64 * fish.modulate.a))
 		draw_set_transform(Vector2.ZERO)

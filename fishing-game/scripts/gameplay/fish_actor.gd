@@ -23,7 +23,7 @@ var fish_material: ShaderMaterial
 
 func setup(config: FishDefinition, snapshot: Dictionary) -> void:
 	definition = config
-	collision_radius = definition.length * maxf(definition.collision_ratio.x, definition.collision_ratio.y)
+	collision_radius = definition.world_length * maxf(definition.collision_ratio.x, definition.collision_ratio.y)
 	instance_id = int(snapshot.id)
 	school_id = int(snapshot.school)
 	tidal = bool(snapshot.get("tidal", false))
@@ -49,7 +49,7 @@ func _build_body() -> void:
 	if source is AtlasTexture:
 		region = (source as AtlasTexture).region
 		texture = (source as AtlasTexture).atlas
-	var width: float = definition.length
+	var width: float = definition.world_length
 	var height: float = width * region.size.y / region.size.x
 	var wide_fins: bool = definition.id in ["manta_ray", "starwing_bonus"]
 	var rows: int = 12 if wide_fins else 6
@@ -74,7 +74,7 @@ func _build_body() -> void:
 	fish_material = ShaderMaterial.new()
 	fish_material.shader = preload("res://shaders/fish.gdshader")
 	fish_material.set_shader_parameter("fish_width", width)
-	fish_material.set_shader_parameter("tail_rate", clampf(8.6 - width * 0.013, 2.4, 8.0))
+	fish_material.set_shader_parameter("tail_rate", clampf(8.6 - definition.length * 0.013, 2.4, 8.0))
 	fish_material.set_shader_parameter("wide_fins", wide_fins)
 	fish_material.set_shader_parameter("swim_time", age + phase)
 	if definition.id == "starwing_bonus":
@@ -164,7 +164,7 @@ func simulate(delta: float, reduce_flash: bool, shark_position: Vector2, water: 
 			fish_material.set_shader_parameter("wing_open", smoothstep(0.0, 1.0, age))
 	if definition.id == "pufferfish":
 		body.scale = Vector2.ONE * (1 + hit_time / 0.18 * 0.10)
-	var half: float = definition.length * 0.5
+	var half: float = definition.world_length * 0.5
 	if position.x > half + water.position.x and position.x < water.end.x - half and state == State.ENTERING:
 		state = State.SWIMMING
 	if life <= 0 or (direction == 1 and position.x > water.end.x + 130 + half) or (direction == -1 and position.x < water.position.x - 130 - half):
@@ -181,7 +181,7 @@ func hit() -> void:
 
 func collision_polygon() -> PackedVector2Array:
 	var points: PackedVector2Array = []
-	var radii: Vector2 = definition.collision_ratio * definition.length
+	var radii: Vector2 = definition.collision_ratio * definition.world_length
 	for index: int in range(24):
 		var angle: float = index * TAU / 24.0
 		points.append(to_global(Vector2(cos(angle), sin(angle)) * radii))

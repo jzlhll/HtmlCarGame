@@ -199,6 +199,7 @@ func _spawn(definition: FishDefinition, count: int, formation: int, lead_positio
 	if definition.spawn_kind == "bonus":
 		base_y = 405
 		amplitude = 65
+	var half_length: float = definition.world_length * 0.5
 	for index: int in range(count):
 		var offset: Vector2 = Vector2.ZERO
 		match formation:
@@ -206,7 +207,7 @@ func _spawn(definition: FishDefinition, count: int, formation: int, lead_positio
 			1: offset = Vector2(-index * 46, sin(index * 0.45) * 62)
 			2: offset = Vector2(-index * 33, (index % 2) * 43 - 22)
 			3: offset = Vector2(-index * 32 + rng.randf_range(-12, 12), rng.randf_range(-65, 65))
-		var start: Vector2 = Vector2(shots.water.position.x - 70 - definition.length * 0.5 if direction == 1 else shots.water.end.x + 70 + definition.length * 0.5, base_y)
+		var start: Vector2 = Vector2(shots.water.position.x - 70 - half_length if direction == 1 else shots.water.end.x + 70 + half_length, base_y)
 		if lead_position != Vector2.INF:
 			start = Vector2(lead_position.x if direction == 1 else 1600 - lead_position.x, lead_position.y)
 		start += Vector2(offset.x * direction, offset.y)
