@@ -65,13 +65,15 @@ func open_net(center: Vector2, net: Dictionary) -> void:
 		return
 	sprite.position = center
 	sprite.texture = load(str(net.get("texture_path", "res://assets/art/cast_net.png"))) as Texture2D
-	sprite.rotation = rng.randf_range(-0.4, 0.4)
+	var elongated: bool = net.get("shape", NetDefinition.ROUND) == NetDefinition.LONG
+	sprite.rotation = float(net.angle) if elongated else rng.randf_range(-0.4, 0.4)
 	sprite.show()
 	(sprite.material as ShaderMaterial).set_shader_parameter("rope_tint", Color.html(net.color))
-	nets.append({"sprite": sprite, "radius": float(net.radius), "age": 0.0})
+	var stretch: Vector2 = NetDefinition.LONG_SCALE if elongated else Vector2.ONE
+	nets.append({"sprite": sprite, "diameters": stretch * (float(net.radius) * 2.0 / 0.91), "age": 0.0})
 	sound("net")
 
-func capture_fish(fish: FishActor, net: Dictionary, multi_catch: bool, event_reward: int) -> void:
+func capture_fish(fish: FishActor, net: Dictionary, event_reward: int) -> void:
 	var start: Vector2 = fish.position
 	var bonus: bool = fish.definition.reward_mode == "bonus_direct"
 	captures.append({"fish": fish, "start": start, "rotation": fish.rotation, "age": 0.0, "bonus": bonus,
@@ -80,10 +82,7 @@ func capture_fish(fish: FishActor, net: Dictionary, multi_catch: bool, event_rew
 		rain.append({"position": start, "age": 0.0, "batch": 0})
 		floating("+" + HudController.format_amount(event_reward), start + Vector2(0, -80), Color("ffdc85"), 4.8)
 	elif fish.definition.spawn_kind == "shark":
-		floating("深海巨鲨", start + Vector2(0, -70), Color("ffdc85"), 2.6)
 		sound("supply", 0.75)
-	elif not multi_catch:
-		floating(fish.definition.display_name, start + Vector2(0, -35), Color("b5f0db"))
 
 func sold(amount: int) -> void:
 	if amount <= 0:
@@ -113,8 +112,8 @@ func simulate(delta: float) -> void:
 		var sprite: Sprite2D = net.sprite
 		var expansion: float = 0.15 + 0.85 * (1 - pow(1 - clampf(age / 0.22, 0, 1), 3))
 		var cinch: float = smoothstep(0.50, 1.05, age)
-		var diameter: float = float(net.radius) * 2.0 / 0.91
-		sprite.scale = Vector2(diameter, diameter * lerpf(0.90, 0.65, cinch)) / sprite.texture.get_size() * expansion * lerpf(1.0, 0.62, cinch)
+		var diameters: Vector2 = net.diameters
+		sprite.scale = diameters * Vector2(1.0, lerpf(1.0, 0.65, cinch)) / sprite.texture.get_size() * expansion * lerpf(1.0, 0.62, cinch)
 		sprite.modulate.a = (1 - smoothstep(0.68, 1.05, age)) * 0.85
 		(sprite.material as ShaderMaterial).set_shader_parameter("age", age)
 		if age >= 1.05:

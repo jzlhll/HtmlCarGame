@@ -6,6 +6,7 @@ var definition: FishDefinition
 var collision_radius: float
 var instance_id: int = 0
 var school_id: int = 0
+var tidal: bool = false
 var state: State = State.ENTERING
 var origin: Vector2
 var direction: int = 1
@@ -25,6 +26,7 @@ func setup(config: FishDefinition, snapshot: Dictionary) -> void:
 	collision_radius = definition.length * maxf(definition.collision_ratio.x, definition.collision_ratio.y)
 	instance_id = int(snapshot.id)
 	school_id = int(snapshot.school)
+	tidal = bool(snapshot.get("tidal", false))
 	origin = Vector2(snapshot.origin[0], snapshot.origin[1])
 	position = Vector2(snapshot.position[0], snapshot.position[1])
 	direction = int(snapshot.direction)
@@ -109,7 +111,19 @@ func _build_body() -> void:
 	body.material = fish_material
 	add_child(body)
 
-func simulate(delta: float, reduce_flash: bool, shark_position: Vector2) -> void:
+static func tide_offset(slot: int, seconds: float) -> Vector2:
+	var column: int = floori(slot / 2.0)
+	var side: float = -1.0 if slot % 2 == 0 else 1.0
+	var loose := Vector2(-column * 48, ((slot * 3) % 7 - 3) * 24)
+	var packed := Vector2(-column * 20 + side * 7, side * 11 + (column % 2) * 8)
+	var fork := Vector2(-column * 43, side * (78 + (column % 2) * 17))
+	var offset: Vector2 = loose.lerp(packed, smoothstep(5.0, 8.0, seconds))
+	offset = offset.lerp(fork, smoothstep(9.6, 12.6, seconds))
+	# 整队沿礁缘向上拐弯，两路分开后才回到平缓的鱼道。
+	offset.y -= 55 * smoothstep(5.0, 8.0, seconds) * (1.0 - smoothstep(10.0, 14.0, seconds))
+	return offset
+
+func simulate(delta: float, reduce_flash: bool, shark_position: Vector2, water: Rect2 = ShotSystem.WATER) -> void:
 	if state in [State.CAPTURED, State.REWARDING, State.REMOVED]:
 		return
 	var previous_age: float = age
@@ -123,8 +137,13 @@ func simulate(delta: float, reduce_flash: bool, shark_position: Vector2) -> void
 	if definition.spawn_kind == "school":
 		# 成员共用队形节奏，越靠后的鱼赶上的距离越长。只应用本步位移，读档可沿用已存的位置。
 		var slot: int = clampi(instance_id - school_id - 1, 0, definition.group_range.y - 1)
-		var closing_step: float = (cos(previous_age * 0.8) - cos(age * 0.8)) * 7.0
-		position.x += direction * slot * closing_step
+		if tidal:
+			var offset: Vector2 = tide_offset(slot, age)
+			position.x += offset.x - tide_offset(slot, previous_age).x
+			lane_y = origin.y + offset.y + sin(age * 1.5 + phase) * 5.0
+		else:
+			var closing_step: float = (cos(previous_age * 0.8) - cos(age * 0.8)) * 7.0
+			position.x += direction * slot * closing_step
 		if shark_position != Vector2.INF:
 			var clearance: float = maxf(0, 120 - absf(lane_y - shark_position.y))
 			var proximity: float = 1.0 - smoothstep(180, 370, absf(position.x - shark_position.x))
@@ -146,11 +165,11 @@ func simulate(delta: float, reduce_flash: bool, shark_position: Vector2) -> void
 	if definition.id == "pufferfish":
 		body.scale = Vector2.ONE * (1 + hit_time / 0.18 * 0.10)
 	var half: float = definition.length * 0.5
-	if position.x > half + 40 and position.x < 1560 - half and state == State.ENTERING:
+	if position.x > half + water.position.x and position.x < water.end.x - half and state == State.ENTERING:
 		state = State.SWIMMING
-	if life <= 0 or (direction == 1 and position.x > 1690 + half) or (direction == -1 and position.x < -90 - half):
+	if life <= 0 or (direction == 1 and position.x > water.end.x + 130 + half) or (direction == -1 and position.x < water.position.x - 130 - half):
 		state = State.REMOVED
-	elif (direction == 1 and position.x > 1560 - half) or (direction == -1 and position.x < 40 + half):
+	elif (direction == 1 and position.x > water.end.x - half) or (direction == -1 and position.x < water.position.x + half):
 		if state == State.SWIMMING:
 			state = State.ESCAPING
 
@@ -171,5 +190,5 @@ func collision_polygon() -> PackedVector2Array:
 func snapshot() -> Dictionary:
 	return {"id": instance_id, "definition": definition.id, "school": school_id,
 		"position": [position.x, position.y], "origin": [origin.x, origin.y],
-		"direction": direction, "speed": speed, "age": age, "phase": phase,
+		"direction": direction, "speed": speed, "age": age, "phase": phase, "tidal": tidal,
 		"amplitude": amplitude, "life": life, "rotation": rotation, "hit_time": hit_time}

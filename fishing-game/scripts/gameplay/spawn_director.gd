@@ -1,8 +1,11 @@
 class_name SpawnDirector
 extends RefCounted
 
+const TIDAL_FORMATION: int = 4
+const FIRST_TIDE: float = 5.0
+
 var event: EventDefinition = preload("res://resources/events/starwing_bonus.tres")
-var timers: Dictionary = {"school": 1.0, "medium": 3.0, "large": 28.0, "shark": 145.0,
+var timers: Dictionary = {"school": 1.0, "tide": FIRST_TIDE, "medium": 3.0, "large": 28.0, "shark": 145.0,
 	"bonus": 45.0, "warning": 0.0, "reward": 0.0, "bonus_state": "waiting"}
 
 func initialize(rng: RandomNumberGenerator) -> void:
@@ -21,7 +24,7 @@ func simulate(delta: float, basket_open: bool, fishes: Array[FishActor], catalog
 			schools[fish.school_id] = true
 		else:
 			counts[fish.definition.spawn_kind] = int(counts.get(fish.definition.spawn_kind, 0)) + 1
-	for key: String in ["school", "medium", "large", "shark"]:
+	for key: String in ["school", "tide", "medium", "large", "shark"]:
 		timers[key] = maxf(0, float(timers[key]) - delta)
 	match str(timers.bonus_state):
 		"waiting":
@@ -46,13 +49,21 @@ func simulate(delta: float, basket_open: bool, fishes: Array[FishActor], catalog
 	if float(timers.shark) <= 0 and int(counts.shark) == 0 and timers.bonus_state == "waiting" and float(timers.bonus) > 25 and total < 60 - reserved:
 		spawn.call(catalog.fish.great_shark, 1, 0)
 		timers.shark = rng.randf_range(120, 180)
+		counts.shark = 1
 		total += 1
-	if float(timers.school) <= 0 and schools.size() < 3 and total < 45 - reserved:
-		var fish: FishDefinition = catalog.schooling_fish[rng.randi_range(0, catalog.schooling_fish.size() - 1)]
-		var count: int = mini(rng.randi_range(fish.group_range.x, fish.group_range.y), 59 - total - reserved)
-		spawn.call(fish, count, rng.randi_range(0, 3))
-		timers.school = rng.randf_range(7, 12)
-		total += count
+	if schools.size() < 3 and total < 45 - reserved:
+		var quiet_water: bool = timers.bonus_state == "waiting" and int(counts.shark) == 0 and minf(timers.bonus, timers.shark) > 15.0
+		if float(timers.tide) <= 0 and quiet_water:
+			spawn.call(catalog.fish.silver_sardine, 10, TIDAL_FORMATION)
+			timers.tide = rng.randf_range(48, 65)
+			timers.school = rng.randf_range(7, 12)
+			total += 10
+		elif float(timers.school) <= 0:
+			var fish: FishDefinition = catalog.schooling_fish[rng.randi_range(0, catalog.schooling_fish.size() - 1)]
+			var count: int = mini(rng.randi_range(fish.group_range.x, fish.group_range.y), 59 - total - reserved)
+			spawn.call(fish, count, rng.randi_range(0, 3))
+			timers.school = rng.randf_range(7, 12)
+			total += count
 	if float(timers.medium) <= 0 and int(counts.medium) < 6 and total < 59 - reserved:
 		var fish: FishDefinition = catalog.medium_fish[rng.randi_range(0, catalog.medium_fish.size() - 1)]
 		var count: int = mini(rng.randi_range(fish.group_range.x, fish.group_range.y), mini(6 - int(counts.medium), 59 - total - reserved))

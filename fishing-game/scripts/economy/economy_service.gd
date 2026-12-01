@@ -11,8 +11,8 @@ var best_net: int:
 
 func new_game() -> void:
 	data = {"schema_version": 1, "initialized": true,
-		"wallet": {"coins": 50000, "ammo": 10000}, "inventory": [],
-		"selected_net_id": "net_qingxi",
+		"wallet": {"coins": 50000, "ammo": 10000}, "inventory": [], "last_supply_day": 0,
+		"selected_net_id": "net_qingxi", "selected_net_shape": NetDefinition.ROUND,
 		"settings": {"sound": true, "music": true, "volume": 0.7, "reduce_flash": false, "quality": "high"},
 		"statistics": {"captured": 0, "sold": 0, "bonus": 0, "best_net": 0}, "session_snapshot": {}}
 
@@ -52,9 +52,21 @@ func record_multi_catch(count: int) -> bool:
 	data.statistics.best_net = count
 	return true
 
-func supply() -> void:
+static func local_day() -> int:
+	var date: Dictionary = Time.get_date_dict_from_system(false)
+	return int(date.year) * 10000 + int(date.month) * 100 + int(date.day)
+
+func can_claim_supply(day: int) -> bool:
+	return day > int(data.get("last_supply_day", 0))
+
+func supply() -> bool:
+	var today: int = local_day()
+	if not can_claim_supply(today):
+		return false
+	data.last_supply_day = today
 	data.wallet.coins = int(data.wallet.coins) + SUPPLY_COINS
 	data.wallet.ammo = int(data.wallet.ammo) + SUPPLY_AMMO
+	return true
 
 func bonus(amount: int) -> void:
 	data.wallet.coins = int(data.wallet.coins) + amount

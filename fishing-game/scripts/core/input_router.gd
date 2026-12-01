@@ -27,7 +27,7 @@ func track(event: InputEvent) -> void:
 				modifier_keys.clear()
 		modifier_keys.erase(event.keycode)
 	if event is InputEventScreenTouch:
-		if event.pressed:
+		if event.pressed and not event.canceled:
 			if active_touches.is_empty():
 				primary_touch = event.index
 			active_touches.append(event.index)
