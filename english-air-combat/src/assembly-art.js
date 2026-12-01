@@ -8,6 +8,12 @@ const outlines=[
   'M15 24 37 8 68 5 94 18 113 42 109 70 87 89 58 95 27 87 8 65 5 42Z',
   'M29 8 62 4 90 17 110 38 115 61 97 81 72 96 42 93 17 80 6 58 10 31Z'
 ];
+const salvagePanels=[
+  'M23 9 50 4 62 25 37 38 10 32Z',
+  'M28 7 59 5 70 23 41 33 12 27Z',
+  'M15 24 37 8 68 5 54 24 26 37Z',
+  'M29 8 62 4 56 23 31 40 10 31Z'
+];
 // 三套邪恶战机共用固定矢量皮肤，四轮题面在开局预建。
 export function evilSprite(skin=0){
   const bodies=[
@@ -15,14 +21,31 @@ export function evilSprite(skin=0){
     '<path d="m60 9 19 22 9 12 28-9-8 34-24 5-11 19-13-10-13 10-11-19-24-5-8-34 28 9 9-12Z" fill="var(--enemy-body)" stroke="var(--enemy-edge)" stroke-width="2"/><path d="m20 43 24 9-5 13-18-6m79-16-24 9 5 13 18-6" fill="#151b34"/>',
     '<path d="M60 6 81 33 110 43 114 64 85 78 73 76 60 96 47 76 35 78 6 64 10 43 39 33Z" fill="var(--enemy-body)" stroke="var(--enemy-edge)" stroke-width="2"/><path d="m13 50 24-7-5 23-18-5m93-11-24-7 5 23 18-5" fill="var(--enemy-edge)"/>'
   ];
-  return '<svg class="evil-art skin-'+skin+'" viewBox="0 0 120 104" aria-hidden="true" focusable="false">'+bodies[skin]+'<path d="m42 41 14 7-11 10-8-8m41-9-14 7 11 10 8-8" fill="#fff0bd"/><path d="m40 38 17 5m23-5-17 5" stroke="#180e27" stroke-width="5" stroke-linecap="round"/><path d="M43 65q17 14 34 0l-8 2-3 8-5-7-5 7-5-8Z" fill="#191526"/><path d="m53 21 7-8 7 8-7 9Z" fill="var(--enemy-edge)"/></svg>';
+  const panels=[
+    'M13 58 38 47 31 56 17 65Z M44 31 53 35 50 39Z',
+    'M9 39 28 47 23 51 12 48Z M18 61 36 65 31 69Z',
+    'M12 46 37 36 31 44 13 51Z M16 62 32 65 27 70Z'
+  ];
+  const armor='<g fill="#c6fffa"><path d="'+panels[skin]+'"/><path d="'+panels[skin]+'" transform="translate(120) scale(-1 1)" opacity=".65"/></g>';
+  return '<svg class="evil-art skin-'+skin+'" viewBox="0 0 120 104" aria-hidden="true" focusable="false">'+bodies[skin]+armor+'<path d="m42 41 14 7-11 10-8-8m41-9-14 7 11 10 8-8" fill="#fff0bd"/><path d="m40 38 17 5m23-5-17 5" stroke="#180e27" stroke-width="5" stroke-linecap="round"/><path d="M43 65q17 14 34 0l-8 2-3 8-5-7-5 7-5-8Z" fill="#191526"/><path d="m53 21 7-8 7 8-7 9Z" fill="var(--enemy-edge)"/></svg>';
 }
 export function machineSprite(cannon=false){
-  return '<svg class="machine-art" viewBox="0 0 140 94" aria-hidden="true" focusable="false">'+(cannon?'<path d="M59 59 62 9h16l3 50" fill="#86b9c9" stroke="#d5edf1" stroke-width="2"/><path d="M64 5h12v14H64Z" fill="#263d52"/><circle cx="70" cy="61" r="25" fill="#29465f" stroke="#88bbc9" stroke-width="3"/><circle cx="70" cy="61" r="10" fill="#a9e3ec"/>':'<path d="m31 18 18 22h42l18-22 15 10-24 32H40L16 28Z" fill="#4a7890" stroke="#a7dbe5" stroke-width="2"/><path d="M46 42h48v23H46Z" fill="#a9dcdf"/><path d="M52 48h36v10H52Z" fill="#15344b"/>')+'<path d="m33 64 14-12h46l14 12 7 20H26Z" fill="#233c54" stroke="#7098ae" stroke-width="2"/><path d="M18 78h104v10H18Z" fill="#14293e" stroke="#779bad" stroke-width="2"/><circle cx="39" cy="82" r="5" fill="#9bd5e0"/><circle cx="101" cy="82" r="5" fill="#9bd5e0"/></svg>';
+  const head=cannon
+    ? '<path d="M57 59 60 12 64 5h12l4 7 3 47Z" fill="#54839b" stroke="#adcfd8" stroke-width="2"/><path d="M65 11h10l2 10H63Z" fill="#193953"/><path d="M66 24h7v25h-7Z" fill="#92f5e4"/><circle cx="70" cy="60" r="21" fill="#39647e" stroke="#9adcd9" stroke-width="3"/>'
+    : '<path d="m31 14 18 24h42l18-24 15 12-24 34H40L16 26Z" fill="#4b8299" stroke="#bbe7eb" stroke-width="2"/><path d="m25 26 7-5 13 19-7 5Zm90 0-7-5-13 19 7 5Z" fill="#84f7dc"/><path d="M45 40h50l-6 19H51Z" fill="#21485d"/><path d="M53 43h34l-2 5H55Z" fill="#ffd582"/>';
+  return `<svg class="machine-art" viewBox="0 0 140 94" aria-hidden="true" focusable="false">
+    ${head}
+    <path d="m28 72 16-19h52l16 19 4 12H24Z" fill="#375b75" stroke="#9cc5d6" stroke-width="2"/>
+    <path d="m31 70 15-14h14L46 73Z" fill="#81b7ca"/><path d="M79 56h16l13 15-16 2Z" fill="#214057"/>
+    <path d="M59 59h22l4 9-6 6H61l-6-6Z" fill="#23394e" stroke="#a9c7cc"/>
+    <path d="m70 59 6 7-6 6-6-6Z" fill="#ffd580"/>
+    <path d="M18 77h104v10H18Z" fill="#193449" stroke="#82a9ba" stroke-width="2"/>
+    <path d="M26 81h17m54 0h17" stroke="#8ef1d9" stroke-width="3"/>
+  </svg>`;
 }
 export function salvageSprite(index){
   const [minimum,maximum]=ASSEMBLY.visuals.turnSeconds,seconds=minimum+index*17%(maximum-minimum+1);
-  return '<span class="fragment-rock salvage-metal" style="--rock-turn:'+seconds+'s;--rock-delay:-'+(index*7%seconds)+'s;--rock-direction:'+(index%2?'reverse':'normal')+';--rock-angle:'+((index%5-2)*3)+'deg" aria-hidden="true"><svg class="rock-art" viewBox="0 0 120 100"><path d="'+outlines[index%4]+'" fill="#29465d" stroke="#82b4c6" stroke-width="2"/><path d="M23 9 50 4 63 30 36 48 9 38Z" fill="#a5cad6" opacity=".3"/><path d="M36 48 63 30 103 25M36 48 29 87M63 30 62 87 86 91" stroke="#9bb3bd" opacity=".35" fill="none"/><path d="M22 70h18m38-45h14m-8 53h12" stroke="#9bf5da" stroke-width="2"/><circle cx="25" cy="24" r="3" fill="#f3cc92"/><circle cx="91" cy="67" r="3" fill="#c3dfdf"/></svg></span>';
+  return '<span class="fragment-rock salvage-metal" style="--rock-turn:'+seconds+'s;--rock-delay:-'+(index*7%seconds)+'s;--rock-direction:'+(index%2?'reverse':'normal')+';--rock-angle:'+((index%5-2)*3)+'deg" aria-hidden="true"><svg class="rock-art" viewBox="0 0 120 100"><path d="'+outlines[index%4]+'" fill="#34586f" stroke="#9acbd7" stroke-width="2"/><path d="'+salvagePanels[index%4]+'" fill="#89b6c7"/><path d="M17 55 23 67 39 76M77 80 90 74 99 60" stroke="#9bb3bd" opacity=".35" fill="none"/><path d="M21 59l6 9 10 4m45-48 8 4" stroke="#9bf5da" stroke-width="2"/><circle cx="25" cy="24" r="3" fill="#f3cc92"/><circle cx="91" cy="67" r="3" fill="#c3dfdf"/></svg></span>';
 }
 
 // 星球、裂隙、喷流和表面碎块只在开局构造，动画共享父级时间参数。

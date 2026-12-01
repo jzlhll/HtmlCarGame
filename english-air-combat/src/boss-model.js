@@ -17,6 +17,16 @@ class Surface {
     }
     for(let i=0;i<steps;i++)for(let j=0;j<sides;j++){const k=(j+1)%sides;this.triangle(rings[i][j],rings[i][k],rings[i+1][j]);this.triangle(rings[i][k],rings[i+1][k],rings[i+1][j]);}
   }
+  // 外圈逆时针，折面顶点偏向迎光侧，微小尺寸也能读出高光与暗面。
+  crest(outline,peak,color,light){
+    const base=rgb(color),tip=rgb(light);
+    for(let i=0;i<outline.length;i++){
+      const a=outline[i],b=outline[(i+1)%outline.length];
+      const u=b.map((value,j)=>value-a[j]),v=peak.map((value,j)=>value-a[j]);
+      const n=normalize([u[1]*v[2]-u[2]*v[1],u[2]*v[0]-u[0]*v[2],u[0]*v[1]-u[1]*v[0]]);
+      this.triangle({p:a,n,c:base},{p:b,n,c:base},{p:peak,n,c:tip});
+    }
+  }
   wing(sign,color,light){
     const points=[[85,48],[103,151],[149,185],[218,134],[186,116],[168,68],[146,94],[126,34],[107,64]],center=[111,104,0],tint=rgb(color),edge=rgb(light);
     for(let i=0;i<points.length;i++){const a=points[i],b=points[(i+1)%points.length],front=[center,[...a,5],[...b,5]].map((p,j)=>({p:[p[0]*sign,p[1],p[2]-24],n:[0,0,1],c:j?edge:tint}));if(sign>0)this.triangle(front[0],front[2],front[1]);else this.triangle(front[0],front[1],front[2]);const back=front.map(v=>({...v,p:[v.p[0],v.p[1],v.p[2]-5],n:[0,0,-1]}));if(sign>0)this.triangle(back[0],back[1],back[2]);else this.triangle(back[0],back[2],back[1]);}
@@ -68,7 +78,22 @@ function* variant(settings,final){
     expressions['expression'+mood]=yield* face.finish();
   }
   body.ellipsoid([0,80,83*head],[9,6,6],style.light,14,8);yield;
-  if(final){body.ellipsoid([0,151,58],[13,18,7],style.cheek,16,12);yield;body.ellipsoid([0,154,64],[5,8,2],settings.glint,8,6);yield;}
+  if(final){
+    // 冠尖独立于表情，举眉时不会穿过额饰。
+    for(const x of [-28,0,28]){
+      const y=x===0?177:162;
+      body.crest([[x,y+29,43],[x-13,y,52],[x,y-13,62],[x+13,y,52]],
+        [x-3,y+1,75],style.horn,x===0?0xfff2a6:style.light);
+    }
+  }else{
+    body.crest([[0,143,58],[-16,132,63],[0,123,73],[16,132,63]],
+      [-3,134,78],style.cheek,0xffe9b1);
+    for(const sign of [-1,1]){
+      const fin=[[90,74,7],[120,77,1],[143,110,-6],[104,101,4]].map(([x,y,z])=>[sign*x,y,z]);
+      body.crest(sign>0?fin:fin.reverse(),[sign*117,91,14],style.dark,style.light);
+    }
+  }
+  yield;
   const length=style.tentacleLength,path=t=>{const x=75+141*t-42*t*t*t,y=-12*Math.sin(t*Math.PI)+70*Math.pow(t,3);return [x*length,y,7*Math.sin(t*Math.PI)];};
   arm.tube(path,t=>Math.max(1.2,23*Math.pow(1-t,.72)),style.skin,style.light,settings.tubeSides,settings.tubeSteps);yield;
   for(const t of [.29,.45,.61,.77]){const p=path(t),size=7.4*(1-t)+2;arm.ellipsoid([p[0],p[1],p[2]+19*(1-t)],[size,size*.8,3.6],style.cheek,12,8);yield;arm.ellipsoid([p[0],p[1],p[2]+19*(1-t)+3],[size*.45,size*.36,1],style.dark,10,6);yield;}
@@ -104,6 +129,15 @@ function* targetFace(surface,settings,style,octopus=false){
 function* bitingTarget(settings,enemy=false){
   const style=settings.targets[enemy?'enemy':'word'],body=new Surface(),jaw=new Surface();
   yield* targetFace(body,settings,style);
+  for(const sign of [-1,1]){
+    if(enemy){
+      const fin=[[128,48,12],[159,31,10],[183,84,1],[151,69,12]].map(([x,y,z])=>[sign*x,y,z]);
+      body.crest(sign>0?fin:fin.reverse(),[sign*154,59,32],style.dark,style.light);
+    }else{
+      body.ellipsoid([sign*23,99,6],[12,17,12],style.light,10,8,sign*.28);
+    }
+  }
+  yield;
   jaw.ellipsoid([0,-4,0],[180,20,36],style.light,20,12);yield;
   for(const sign of [-1,1])for(const x of [180,196]){jaw.tube(bezier([sign*x,4,30],[sign*x,13,35],[sign*(x-2),20,36],[sign*(x-4),22,34]),t=>7*(1-t)+.5,settings.tooth,settings.tooth,8,8);yield;}
   return {core:(yield* body.finish()),tentacle:(yield* jaw.finish())};
@@ -111,6 +145,13 @@ function* bitingTarget(settings,enemy=false){
 function* octopusTarget(settings){
   const style=settings.targets.octopus,body=new Surface(),arms=[];
   yield* targetFace(body,settings,style,true);
+  // 宽鳍围住头顶，两侧展开，把触手下方留给选项。
+  for(const sign of [-1,1]){
+    const fin=[[36,75,0],[63,61,-5],[91,100,-9],[54,94,-2]].map(([x,y,z])=>[sign*x,y,z]);
+    body.crest(sign>0?fin:fin.reverse(),[sign*63,83,12],style.skin,style.light);
+  }
+  body.crest([[0,118,17],[-13,98,37],[0,86,44],[13,98,37]],[-3,101,46],style.light,settings.glint);
+  yield;
   // 五根背景触手加三根卷选项的主触手，形成清楚的八爪轮廓。
   for(let i=0;i<5;i++){
     const angle=Math.PI*.12+i*Math.PI*.19,sign=i<2?-1:1,x=(i-2)*60;

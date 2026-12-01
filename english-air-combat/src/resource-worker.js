@@ -120,22 +120,68 @@ export function* assetTasks(settings){
   }
   const sphere=yield* sphereData(settings.geometry.sphere),aircraftSphere=yield* sphereData(settings.geometry.aircraftSphere);
   const hull=[],hullNormals=[];
-  const polygon=[[-10,48],[10,48],[13,9],[54,-18],[54,-26],[12,-16],[14,-42],[25,-50],[-25,-50],[-14,-42],[-12,-16],[-54,-26],[-54,-18],[-13,9]];
-  const tri=(a,b,c)=>{const ab=b.map((v,i)=>v-a[i]),ac=c.map((v,i)=>v-a[i]),n=[ab[1]*ac[2]-ab[2]*ac[1],ab[2]*ac[0]-ab[0]*ac[2],ab[0]*ac[1]-ab[1]*ac[0]],length=Math.hypot(...n)||1;hull.push(...a,...b,...c);for(let i=0;i<3;i++)hullNormals.push(...n.map(v=>v/length));};
-  for(let i=0;i<polygon.length;i++){const a=polygon[i],b=polygon[(i+1)%polygon.length];tri([0,0,6],[...b,6],[...a,6]);tri([...a,-6],[...a,6],[...b,6]);tri([...a,-6],[...b,6],[...b,-6]);}
+  const triangle=(a,b,c)=>{
+    const ab=b.map((value,i)=>value-a[i]),ac=c.map((value,i)=>value-a[i]);
+    const normal=[ab[1]*ac[2]-ab[2]*ac[1],ab[2]*ac[0]-ab[0]*ac[2],ab[0]*ac[1]-ab[1]*ac[0]];
+    const length=Math.hypot(...normal);
+    hull.push(...a,...b,...c);
+    for(let i=0;i<3;i++)hullNormals.push(...normal.map(value=>value/length));
+  };
+  // 截面从机鼻排到机尾，沿机背和腹部的折线合成闭合机身。
+  const sections=[[49,1.5,2,1],[29,8,8,4],[4,14,10,6],[-24,14,9,6],[-46,9,4,3]];
+  const rings=sections.map(([y,width,top,bottom])=>[
+    [-width,y,0],[-width*.52,y,top*.76],[0,y,top],[width*.52,y,top*.76],
+    [width,y,0],[0,y,-bottom]
+  ]);
+  for(let i=1;i<rings.length;i++){
+    const fore=rings[i-1],aft=rings[i];
+    for(let j=0;j<fore.length;j++){
+      const k=(j+1)%fore.length;
+      triangle(fore[j],aft[j],aft[k]);
+      triangle(fore[j],aft[k],fore[k]);
+    }
+  }
+  for(let j=1;j<rings[0].length-1;j++){
+    triangle(rings[0][0],rings[0][j],rings[0][j+1]);
+    const tail=rings[rings.length-1];
+    triangle(tail[0],tail[j+1],tail[j]);
+  }
+  // 翼根抬高，外缘下折；左右镜像时同步反转绕序。
+  const wing=(sign,outline,ridge,keel)=>{
+    const point=([x,y,z])=>[sign*x,y,z];
+    const face=(a,b,c)=>sign>0?triangle(point(a),point(b),point(c)):triangle(point(a),point(c),point(b));
+    for(let i=0;i<outline.length;i++){
+      const a=outline[i],b=outline[(i+1)%outline.length];
+      face(ridge,b,a);
+      face(keel,a,b);
+    }
+  };
+  for(const sign of [-1,1]){
+    wing(sign,[[8,14,1],[53,-17,1],[55,-28,0],[31,-22,0],[9,-17,1]],[25,-8,6],[24,-13,-4]);
+    wing(sign,[[7,-27,2],[24,-45,5],[25,-51,4],[8,-44,1]],[14,-40,8],[14,-41,-2]);
+  }
   yield;
   const pixels=[],palettes=[[134,124,112],[209,162,87],[43,131,168],[184,81,53],[192,148,111],[206,177,124],[115,196,200],[60,100,185],[151,139,153]];
   for(let planet=0;planet<9;planet++){
     if(planet===2){pixels.push(yield* earthPixels(settings.textureWidth,settings.textureHeight));continue;}
     const rgba=new Uint8Array(settings.textureWidth*settings.textureHeight*4),base=palettes[planet];
+    const landmark=planet===4?[227,117,74]:planet===7?[33,64,144]:[239,221,199];
     for(let y=0;y<settings.textureHeight;y++){for(let x=0;x<settings.textureWidth;x++){
       let band=.87+.06*Math.sin(y*.14+planet)+random()*.06;
       if(planet===4||planet===5)band=.78+.17*Math.sin(y*.24)+.06*Math.sin(y*.67)+random()*.04;
       const u=x/settings.textureWidth*Math.PI*2,v=y/settings.textureHeight*Math.PI,swirl=Math.sin(u*7+Math.sin(v*9)*1.8)*Math.sin(v*13+Math.cos(u*4));
-      if(planet===4||planet===5){band+=swirl*.055;const spot=Math.exp(-((Math.sin((u-4.1)/2)*7)**2+((v-1.9)*14)**2));band-=spot*(planet===4?.22:.06);}
+      let blend=0;
+      if(planet===4||planet===5)band+=swirl*.055;
       else if(planet===0||planet===3||planet===8){const ridges=Math.sin(u*19+Math.sin(v*23))*Math.sin(v*21+Math.cos(u*13));band+=ridges*.07+swirl*.045;}
       else band+=swirl*.035;
-      for(let c=0;c<3;c++)rgba[(y*settings.textureWidth+x)*4+c]=Math.max(0,Math.min(255,base[c]*band));
+      if(planet===4||planet===7){
+        const distance=(Math.sin((u-4.1)/2)*6)**2+((v-1.24)*11+.13*Math.sin(u*12))**2;
+        blend=Math.max(0,1-distance)*.92;
+        band+=.12*Math.max(0,1-Math.abs(distance-1)*2);
+      }else if(planet===3){
+        blend=Math.min(1,Math.max(0,(Math.abs(v-Math.PI/2)-1.32+.025*Math.cos(u*5))*7));
+      }
+      for(let c=0;c<3;c++)rgba[(y*settings.textureWidth+x)*4+c]=Math.min(255,base[c]*band*(1-blend)+landmark[c]*blend);
       rgba[(y*settings.textureWidth+x)*4+3]=255;
     }yield;}
     pixels.push(rgba);
@@ -163,6 +209,14 @@ export function* assetTasks(settings){
   for(const x of [-.45,.35])carrierBox(x,0,.17,.006,.82,.025,2);
   for(let i=0;i<9;i++)carrierBox(-.36,-.36+i*.09,.18,.012,.045,.025,2);
   for(let i=0;i<4;i++)carrierBox(-.03+i*.07,.44,.18,.035,.025,.025,2);
+  // 舷侧分层、着舰引导线和舰岛前窗与甲板共用一批几何。
+  for(const sign of [-1,1]){
+    carrierBox(sign*.486,.02,-.03,.027,.56,.065,2);
+    for(const y of [-.23,-.04,.15])carrierBox(sign*.496,y,.03,.023,.065,.055,3);
+    const arrow=[[.24,-.37],[.24,-.33],[.10,-.24],[.10,-.27]].map(([x,y])=>[sign*x,y,.205]);
+    for(const [a,b,c] of [[0,1,2],[0,2,3]])carrierTriangle(arrow[a],arrow[sign>0?b:c],arrow[sign>0?c:b],3);
+  }
+  carrierBox(.445,.31,.77,.055,.012,.065,3);
   const carrier={positions:new Float32Array(carrierPositions),normals:new Float32Array(carrierNormals),colors:new Float32Array(carrierColors)};
   return {stars,galaxy,constellations,carrier,sphere,aircraftSphere,ship:{positions:new Float32Array(hull),normals:new Float32Array(hullNormals)},pixels,plan};
 }

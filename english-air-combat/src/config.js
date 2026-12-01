@@ -42,7 +42,7 @@ export const VOCAB = { maxWordLength: 24, usePreviewPool: true };
 export const WORD_CARDS = { compactExampleCount: 2, denseExampleCount: 4, compactTextLength: 180, denseTextLength: 280, compactMeaningLength: 18 };
 export const BACKGROUND = {
   seed: 73129, stars: 1200, glowStars: 240, largeGlows: 60, starTravel: 2400,
-  starSizeScale: 1.45, starPalette: [0xffdf93,0x80b8ff,0xe8ae65,0x9e4557],
+  starSizeScale: 1.45, starPalette: [0xffe5a2,0x9bdfff,0x95ffdb,0xffa3b6],
   starSpeedRange: [4,16], speedScale: 0.7, spawnIntervalSeconds: 15,
   planetBaseSpeed: 30, modelGap: 24, maxModelWidthFraction: 0.72, maxModelHeightFraction: 0.6,
   sunHaloScale: 1.3, galaxySourceRadius: 440,
@@ -66,10 +66,10 @@ export const BACKGROUND = {
     { kind: 'cassiopeia', stars: [[-.94,.4,1],[-.5,-.38,.95],[-.05,.16,1.05],[.44,-.32,1],[.9,.54,.9]], links: [[0,1],[1,2],[2,3],[3,4]] },
     { kind: 'scorpius', stars: [[-.8,.68,.8],[-.56,.88,.8],[-.32,.72,.8],[-.5,.4,1],[-.3,.13,1.2],[-.13,-.13,.85],[.02,-.48,.8],[.28,-.76,.85],[.62,-.8,.85],[.84,-.57,.9],[.76,-.29,.85],[.55,-.22,.8]], links: [[0,3],[1,3],[2,3],[3,4],[4,5],[5,6],[6,7],[7,8],[8,9],[9,10],[10,11]] }
   ],
-  constellationColor: 0xc9e3ff, constellationLineColor: 0x7daddb,
+  constellationColor: 0xe3f4ff, constellationLineColor: 0x9cdaff,
   constellationStarSize: 23, constellationStarOpacity: 0.95, constellationLineOpacity: 0.44,
   textureWidth: 512, textureHeight: 256, galaxyStars: 6000,
-  maskOpacity: 0.52, menuMaskOpacity: 0.28
+  maskOpacity: 0.26, menuMaskOpacity: 0.10
 };
 export const AUDIO = {
   masterVolume:0.35,maxShotsPerSecond:8,speechRate:0.75,speechPitch:1.08,speechVolume:0.85,speechVoicesMilliseconds:1000,speechStartMilliseconds:1400,speechRetryMilliseconds:80,speechFallbackVoices:2,speechMaxAttempts:7,
