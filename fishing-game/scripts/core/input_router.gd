@@ -5,9 +5,7 @@ var left: bool = false
 var right: bool = false
 var shift_keys: Dictionary[int, bool] = {}
 var modifier_keys: Dictionary[int, bool] = {}
-var fire: bool:
-	get:
-		return not shift_keys.is_empty() or not modifier_keys.is_empty()
+var fire_pressed: bool = false
 var primary_touch: int = -1
 var active_touches: Array[int] = []
 var mobile: bool = OS.has_feature("android") or OS.has_feature("ios")
@@ -15,6 +13,7 @@ var mobile: bool = OS.has_feature("android") or OS.has_feature("ios")
 func clear() -> void:
 	left = false
 	right = false
+	fire_pressed = false
 	shift_keys.clear()
 	modifier_keys.clear()
 
@@ -43,9 +42,16 @@ func accept_key(event: InputEventKey) -> void:
 	match event.keycode:
 		KEY_LEFT: left = true
 		KEY_RIGHT: right = true
-		KEY_SHIFT: shift_keys[event.location] = true
+		KEY_SHIFT:
+			shift_keys[event.location] = true
+			fire_pressed = true
 	if event.keycode != KEY_SHIFT and event.shift_pressed:
 		modifier_keys[event.keycode] = true
+
+func consume_fire() -> bool:
+	var requested: bool = fire_pressed or not shift_keys.is_empty() or not modifier_keys.is_empty()
+	fire_pressed = false
+	return requested
 
 func turn_axis() -> float:
 	return float(int(right) - int(left))

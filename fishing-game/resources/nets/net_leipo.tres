@@ -1,14 +1,19 @@
-[gd_resource type="Resource" script_class="NetDefinition" load_steps=3 format=3]
+[gd_resource type="Resource" script_class="NetDefinition" load_steps=5 format=3]
 [ext_resource type="Script" path="res://scripts/gameplay/net_definition.gd" id="1"]
 [ext_resource type="Texture2D" path="res://assets/art/cast_net_gold.png" id="2"]
+[ext_resource type="Texture2D" path="res://assets/art/net_cards.png" id="3"]
+[sub_resource type="AtlasTexture" id="CardIcon"]
+atlas = ExtResource("3")
+region = Rect2(512, 512, 512, 512)
+filter_clip = true
 [resource]
 script = ExtResource("1")
 id = "net_leipo"
 display_name = "鎏金网"
-icon = ExtResource("2")
+icon = SubResource("CardIcon")
 tier = 5
 mesh_texture = ExtResource("2")
-coin_cost = 12
-radius = 142.0
-probability_factor = 2.7
+coin_cost = 24
+radius = 96.0
+probability_factor = 0.99
 effect_theme = Color(0.9058823529411765, 0.7725490196078432, 0.49019607843137253, 1)

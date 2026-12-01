@@ -13,6 +13,7 @@ window/size/viewport_width=1600
 window/size/viewport_height=900
 window/size/window_width_override=1920
 window/size/window_height_override=1080
+window/size/mode.macos=2
 window/stretch/mode="canvas_items"
 window/stretch/aspect="keep"
 window/handheld/orientation=0
@@ -23,10 +24,10 @@ renderer/rendering_method.mobile="gl_compatibility"
 textures/default_filters/use_nearest_mipmap_filter=false
 textures/vram_compression/import_etc2_astc=true
 textures/vram_compression/import_s3tc_bptc=true
-environment/defaults/default_clear_color=Color(0.015, 0.06, 0.10, 1)
+environment/defaults/default_clear_color=Color(0.61, 0.85, 0.80, 1)
 
 [audio]
-default_bus_layout="res://resources/audio_bus.tres"
+buses/default_bus_layout="res://resources/audio_bus.tres"
 
 [gui]
 theme/default_font_multichannel_signed_distance_field=true

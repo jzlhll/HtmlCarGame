@@ -14,13 +14,20 @@ func simulate(delta: float, fishes: Array[FishActor], resolve: Callable) -> void
 		var start: Vector2 = Vector2(shot.position[0], shot.position[1])
 		var direction: Vector2 = Vector2(shot.direction[0], shot.direction[1])
 		var end: Vector2 = start + direction * 860 * delta
+		var midpoint: Vector2 = (start + end) * 0.5
+		var half_step: float = start.distance_to(midpoint)
 		var nearest: float = 2.0
 		for fish: FishActor in fishes:
 			if not fish.can_capture():
 				continue
+			# 短弹道和鱼体的外接圆不相交时，跳过逐边扫掠。
+			var reach: float = half_step + fish.collision_radius
+			if midpoint.distance_squared_to(fish.global_position) > reach * reach:
+				continue
 			var polygon: PackedVector2Array = fish.collision_polygon()
 			if Geometry2D.is_point_in_polygon(start, polygon):
 				nearest = 0.0
+				break
 			for index: int in range(polygon.size()):
 				var point: Variant = Geometry2D.segment_intersects_segment(start, end, polygon[index], polygon[(index + 1) % polygon.size()])
 				if point != null:
@@ -56,6 +63,12 @@ func _draw() -> void:
 		var p: Vector2 = Vector2(shot.position[0], shot.position[1])
 		var direction: Vector2 = Vector2(shot.direction[0], shot.direction[1])
 		var color: Color = Color.html(shot.net.color)
-		draw_line(p - direction * 25, p, Color(color, 0.3), 6, true)
-		draw_circle(p, 7, color)
-		draw_circle(p - direction * 1.5, 3, Color("fff7d8"))
+		draw_set_transform(p, direction.angle())
+		draw_line(Vector2(-32, -5), Vector2(-8, -3), Color(0.64, 0.89, 0.89, 0.28), 1.4, true)
+		draw_line(Vector2(-25, 6), Vector2(-8, 3), Color(0.64, 0.89, 0.89, 0.20), 1.4, true)
+		draw_line(Vector2(-8, 0), Vector2(4, 0), color.darkened(0.48), 10, true)
+		draw_circle(Vector2(4, 0), 5, Color("b19161"), true, -1.0, true)
+		draw_arc(Vector2(4, 0), 4, -1.5, 0.3, 8, Color("f2dfaf"), 1.4, true)
+		for x: int in [-7, -3, 1]:
+			draw_line(Vector2(x - 1, 4), Vector2(x + 1, -4), color.lightened(0.32), 1.6, true)
+		draw_set_transform(Vector2.ZERO)

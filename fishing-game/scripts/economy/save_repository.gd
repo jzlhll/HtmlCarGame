@@ -103,6 +103,8 @@ func validate(data: Dictionary) -> bool:
 	var settings: Variant = data.get("settings")
 	if not settings is Dictionary or not settings.get("sound") is bool or not settings.get("reduce_flash") is bool:
 		return false
+	if not settings.get("music", true) is bool:
+		return false
 	if not _number(settings.get("volume"), 0, 1) or settings.get("quality") not in ["low", "high"]:
 		return false
 	var statistics: Variant = data.get("statistics")
@@ -111,6 +113,8 @@ func validate(data: Dictionary) -> bool:
 	for key: String in ["captured", "sold", "bonus"]:
 		if not _integer(statistics.get(key)):
 			return false
+	if not _integer(statistics.get("best_net", 0), 0, 60):
+		return false
 	var snap: Variant = data.get("session_snapshot")
 	if not snap is Dictionary or not _integer(snap.get("next_id"), 1) or not _number(snap.get("clock"), 0, 1e12):
 		return false
@@ -133,6 +137,8 @@ func validate(data: Dictionary) -> bool:
 		for key: String in ["age", "phase", "amplitude", "speed", "life"]:
 			if not _number(fish.get(key), 0, 1e9):
 				return false
+		if not _number(fish.get("rotation", 0), -TAU, TAU) or not _number(fish.get("hit_time", 0), 0, 0.18):
+			return false
 		if not _integer(fish.get("direction"), -1, 1) or int(fish.direction) == 0 or not _integer(fish.get("school")):
 			return false
 	for shot: Variant in shots:

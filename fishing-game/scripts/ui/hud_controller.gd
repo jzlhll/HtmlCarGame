@@ -1,6 +1,11 @@
 class_name HudController
 extends Control
 
+const INK: Color = Color("#153f48")
+const MUTED: Color = Color("#43696b")
+const CREAM: Color = Color("#fff9e9")
+const MARKS: Texture2D = preload("res://assets/art/harbor_controls.svg")
+
 signal net_selected(id: String)
 signal basket_toggled
 signal sell_requested(fish_id: String)
@@ -13,15 +18,19 @@ var mobile: bool = false
 var basket_open: bool = false
 var wallet_label: Label
 var ammo_label: Label
-var current_net_label: Label
 var basket_button: Button
 var sound_button: Button
 var net_buttons: Dictionary[String, Button] = {}
+var net_checks: Dictionary[String, Label] = {}
 var basket_layer: Control
 var basket_rows: VBoxContainer
+var basket_record: Label
 var sell_all: Button
 var menu_layer: Control
+var menu_panel: Panel
+var menu_icon: TextureRect
 var menu_title: Label
+var supply_rewards: Control
 var menu_message: Label
 var menu_buttons: HBoxContainer
 var settings_box: VBoxContainer
@@ -29,6 +38,7 @@ var warning_label: Label
 var toast_label: Label
 var orientation_layer: Control
 var volume_slider: HSlider
+var music_check: CheckButton
 var sound_check: CheckButton
 var flash_check: CheckButton
 var quality_check: CheckButton
@@ -36,6 +46,7 @@ var shown_wallet: float = 50000
 var target_wallet: int = 50000
 var toast_time: float = 0
 var wallet_initialized: bool = false
+var shown_ammo: int = -1
 var current_state: String = ""
 var wallet_seconds: float = 0
 var wallet_bag: TextureRect
@@ -47,44 +58,96 @@ func _ready() -> void:
 	var ui_theme: Theme = Theme.new()
 	ui_theme.default_font = preload("res://resources/ui_font.tres")
 	ui_theme.default_font_size = 22
-	ui_theme.set_color("font_color", "Label", Color("e6eee7"))
-	for state: String in ["normal", "hover", "pressed", "disabled"]:
-		var style: StyleBoxFlat = _style(Color("103d48") if state == "normal" else Color("205b62"), Color("527474"), 14)
-		if state == "disabled":
-			style.bg_color = Color("18333b")
-		ui_theme.set_stylebox(state, "Button", style)
-	ui_theme.set_color("font_color", "Button", Color("e7dfc5"))
-	ui_theme.set_color("font_hover_color", "Button", Color("fff0c8"))
-	ui_theme.set_color("font_disabled_color", "Button", Color("668184"))
+	ui_theme.set_color("font_color", "Label", INK)
+	_button_palette(ui_theme, &"Button", CREAM, Color("bed7c9"), INK)
+	_button_palette(ui_theme, &"SeaButton", Color("126e70"), Color("9ed6bd"), Color.WHITE)
+	_button_palette(ui_theme, &"CoralButton", Color("a74732"), Color("ffd2a6"), Color.WHITE)
+	_button_palette(ui_theme, &"SelectedNet", Color("ffdf9b"), Color("94582c"), INK)
+	for state: String in ["font_color", "font_hover_color", "font_pressed_color", "font_hover_pressed_color"]:
+		ui_theme.set_color(state, "CheckButton", INK)
+	ui_theme.set_icon("checked", "CheckButton", _mark(5, Rect2(0, 31, 46, 26)))
+	ui_theme.set_icon("unchecked", "CheckButton", _mark(5, Rect2(0, 0, 46, 26)))
+	var knob: AtlasTexture = _mark(6, Rect2(0, 0, 24, 24))
+	ui_theme.set_icon("grabber", "HSlider", knob)
+	ui_theme.set_icon("grabber_highlight", "HSlider", knob)
 	theme = ui_theme
 	_build_hud()
 	_build_basket()
 	_build_menu()
-	warning_label = _label(self, "", Rect2(470, 107, 660, 56), 25, Color("ffe3a1"))
+	warning_label = _label(self, "", Rect2(645, 104, 310, 55), 24, Color("794127"))
 	warning_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	warning_label.add_theme_stylebox_override("normal", _style(Color(0.035, 0.13, 0.18, 0.92), Color("d0af6e"), 18))
+	warning_label.add_theme_stylebox_override("normal", _style(Color("ffe9b7"), Color("f0bd79"), 22))
 	warning_label.z_index = 20
 	warning_label.hide()
-	toast_label = _label(self, "", Rect2(405, 653, 790, 46), 23, Color("f0e5c5"))
+	toast_label = _label(self, "", Rect2(405, 653, 790, 46), 22, INK)
 	toast_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	toast_label.add_theme_stylebox_override("normal", _style(Color("ecfff2"), Color("97cabc"), 16))
 	toast_label.z_index = 25
+	toast_label.hide()
 	orientation_layer = Control.new()
 	orientation_layer.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(orientation_layer)
 	orientation_layer.z_index = 50
 	var cover: ColorRect = ColorRect.new()
-	cover.color = Color("072a38")
+	cover.color = Color("d9f1e5")
 	cover.size = Vector2(1600, 900)
 	orientation_layer.add_child(cover)
-	var rotate: Label = _label(orientation_layer, "请横屏游玩\n转动设备后继续", Rect2(300, 320, 1000, 240), 42)
+	var rotate: Label = _label(orientation_layer, "请旋转至横屏", Rect2(300, 320, 1000, 240), 42)
 	rotate.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	orientation_layer.hide()
+
+func _button_palette(ui_theme: Theme, variant: StringName, fill: Color, rim: Color, ink: Color) -> void:
+	if variant != &"Button":
+		ui_theme.set_type_variation(variant, &"Button")
+	for state: String in ["normal", "hover", "pressed", "hover_pressed", "disabled"]:
+		var face: Color = fill
+		var edge: Color = rim
+		var text_color: Color = ink
+		match state:
+			"hover":
+				face = fill.lightened(0.12)
+				edge = Color("43897f") if ink == INK else rim.lightened(0.2)
+			"pressed", "hover_pressed": face = fill.darkened(0.09)
+			"disabled":
+				face = Color("e0e6da")
+				edge = Color("ccd7c9")
+				text_color = Color("5e706d")
+		var style: StyleBoxFlat = _style(face, edge, 14)
+		style.content_margin_left = 12
+		style.content_margin_right = 12
+		style.content_margin_top = 7
+		style.content_margin_bottom = 7
+		style.border_width_bottom = 3 if state in ["normal", "hover"] else 1
+		ui_theme.set_stylebox(state, variant, style)
+		var font_key: String = "font_color" if state == "normal" else "font_" + state + "_color"
+		ui_theme.set_color(font_key, variant, text_color)
+
+func _mark(index: int, region: Rect2 = Rect2(0, 0, 64, 64)) -> AtlasTexture:
+	var mark: AtlasTexture = AtlasTexture.new()
+	mark.atlas = MARKS
+	mark.region = Rect2(Vector2(index * 64, 0) + region.position, region.size)
+	mark.filter_clip = true
+	return mark
+
+func _image(parent: Control, texture: Texture2D, rect: Rect2) -> TextureRect:
+	var picture: TextureRect = TextureRect.new()
+	picture.texture = texture
+	picture.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	picture.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	picture.position = rect.position
+	picture.size = rect.size
+	picture.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	parent.add_child(picture)
+	return picture
 
 func _style(background: Color, border: Color, radius: int = 16) -> StyleBoxFlat:
 	var style: StyleBoxFlat = StyleBoxFlat.new()
 	style.bg_color = background
 	style.border_color = border
-	style.set_border_width_all(1)
+	style.set_border_width_all(2)
+	style.shadow_size = 4
+	style.shadow_offset = Vector2(0, 3)
+	style.shadow_color = Color(0.04, 0.19, 0.21, 0.19)
 	style.set_corner_radius_all(radius)
 	style.content_margin_left = 16
 	style.content_margin_right = 16
@@ -92,7 +155,7 @@ func _style(background: Color, border: Color, radius: int = 16) -> StyleBoxFlat:
 	style.content_margin_bottom = 10
 	return style
 
-func _label(parent: Node, value: String, rect: Rect2, font_size: int = 22, color: Color = Color("e6eee7")) -> Label:
+func _label(parent: Node, value: String, rect: Rect2, font_size: int = 22, color: Color = INK) -> Label:
 	var label: Label = Label.new()
 	label.text = value
 	label.position = rect.position
@@ -110,50 +173,84 @@ func _button(parent: Node, value: String, rect: Rect2, action: Callable) -> Butt
 	button.position = rect.position
 	button.size = rect.size
 	button.focus_mode = Control.FOCUS_NONE
+	button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	button.pressed.connect(action)
 	parent.add_child(button)
 	return button
 
+func _amount(parent: Control, icon: Texture2D, rect: Rect2, value: String, description: String, font_size: int) -> Label:
+	var icon_size: float = minf(rect.size.y, font_size * 1.3)
+	_image(parent, icon, Rect2(rect.position + Vector2(0, (rect.size.y - icon_size) * 0.5), Vector2.ONE * icon_size))
+	var offset: float = icon_size + 5
+	var label: Label = _label(parent, value, Rect2(rect.position + Vector2(offset, 0), rect.size - Vector2(offset, 0)), font_size)
+	label.accessibility_name = description
+	return label
+
 func _build_hud() -> void:
-	_label(self, "潮汐渔场", Rect2(42, 20, 235, 52), 34, Color("f2e2b6"))
-	_label(self, "T I D A L  ·  珊瑚秘境", Rect2(285, 26, 290, 42), 17, Color("9fbec0"))
-	_button(self, "暂停", Rect2(930, 25, 100, 50), func() -> void: menu_requested.emit("pause"))
-	sound_button = _button(self, "声音 开", Rect2(1045, 25, 125, 50), func() -> void: menu_requested.emit("sound"))
-	wallet_bag = TextureRect.new()
-	wallet_bag.texture = preload("res://assets/art/coin_bag.svg")
-	wallet_bag.position = Vector2(1218, 22)
-	wallet_bag.size = Vector2(60, 60)
-	wallet_bag.pivot_offset = Vector2(30, 45)
-	wallet_bag.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	wallet_bag.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(wallet_bag)
-	wallet_label = _label(self, "50,000", Rect2(1290, 21, 265, 57), 32, Color("f5d895"))
+	var title_plate: Panel = _panel(self, Rect2(24, 18, 272, 68))
+	_image(title_plate, _mark(0), Rect2(10, 7, 54, 54))
+	_label(title_plate, "潮汐渔场", Rect2(75, 3, 184, 36), 29)
+	_label(title_plate, "点水面开炮" if mobile else "← → 转向　Shift 开炮", Rect2(76, 38, 184, 25), 16, MUTED)
+	var pause: Button = _button(self, "", Rect2(1258, 24, 52, 48), func() -> void: menu_requested.emit("pause"))
+	pause.icon = _mark(1)
+	pause.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	pause.tooltip_text = "暂停（Esc）" if not mobile else "暂停"
+	pause.accessibility_name = "暂停"
+	pause.add_theme_constant_override("icon_max_width", 23)
+	sound_button = _button(self, "", Rect2(1318, 24, 52, 48), func() -> void: menu_requested.emit("sound"))
+	sound_button.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	sound_button.add_theme_constant_override("icon_max_width", 26)
+	var purse: Panel = _panel(self, Rect2(1380, 18, 195, 60))
+	wallet_bag = _image(purse, preload("res://assets/art/coin_bag.svg"), Rect2(10, 7, 46, 46))
+	wallet_bag.pivot_offset = wallet_bag.size * 0.5
+	wallet_label = _label(purse, "50,000", Rect2(59, 3, 121, 54), 27, Color("714a24"))
 	wallet_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	_label(self, "轻触海面，从炮口发射" if mobile else "←  →  转动炮台     SHIFT  开炮", Rect2(460, 103, 680, 35), 18, Color("bad5d1")).horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_button(self, "＋ 免费补给", Rect2(44, 664, 205, 56), func() -> void: menu_requested.emit("supply"))
-	basket_button = _button(self, "鱼篓  0 尾", Rect2(1330, 664, 225, 56), func() -> void: basket_toggled.emit())
+	var supply: Button = _button(self, "补给", Rect2(30, 671, 112, 48), func() -> void: menu_requested.emit("supply"))
+	supply.icon = _mark(4)
+	supply.add_theme_constant_override("icon_max_width", 27)
+	basket_button = _button(self, "", Rect2(1436, 671, 134, 48), func() -> void: basket_toggled.emit())
+	basket_button.theme_type_variation = &"CoralButton"
 	basket_button.icon = preload("res://assets/art/basket.svg")
-	basket_button.expand_icon = true
-	basket_button.add_theme_constant_override("icon_max_width", 34)
+	basket_button.add_theme_constant_override("icon_max_width", 30)
 	for index: int in range(catalog.nets.size()):
 		var net: NetDefinition = catalog.nets[index]
 		var rect: Rect2
 		if mobile:
-			rect = Rect2(38 + (index % 3) * 194, 741 + (index / 3) * 72, 182, 64)
+			rect = Rect2(24 + (index % 3) * 189, 750 + floori(index / 3.0) * 69, 180, 60)
 		else:
-			rect = Rect2(40 + index * 190 if index < 3 else 1002 + (index - 3) * 190, 790, 178, 88)
+			var side_x: float = 24 if index < 3 else 1018
+			rect = Rect2(side_x + (index % 3) * 189, 795, 180, 79)
+		var button: Button = _button(self, "", rect, func() -> void: net_selected.emit(net.id))
 		var rank: String = ["Ⅰ", "Ⅱ", "Ⅲ", "Ⅳ", "Ⅴ", "Ⅵ"][net.tier - 1]
-		var button: Button = _button(self, "%s %s\n◈ %d / 发" % [rank, net.display_name, net.coin_cost], rect, func() -> void: net_selected.emit(net.id))
-		button.icon = net.icon
-		button.expand_icon = true
-		button.add_theme_constant_override("icon_max_width", 37)
-		button.add_theme_font_size_override("font_size", 21 if not mobile else 20)
-		button.add_theme_color_override("icon_normal_color", net.effect_theme)
+		button.accessibility_name = "%s %s，每发 %d 金币" % [rank, net.display_name, net.coin_cost]
+		button.tooltip_text = button.accessibility_name
+		var diameter: float = 47 if mobile else 58
+		var badge: Panel = Panel.new()
+		badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		badge.clip_children = CanvasItem.CLIP_CHILDREN_AND_DRAW
+		badge.size = Vector2.ONE * diameter
+		badge.position = Vector2(10, (rect.size.y - diameter) * 0.5)
+		var badge_style: StyleBoxFlat = _style(Color("d6e9df") if index < 3 else Color("f1dfbc"), Color("faf7df"), 36)
+		badge_style.shadow_size = 0
+		badge.add_theme_stylebox_override("panel", badge_style)
+		button.add_child(badge)
+		var mesh: TextureRect = _image(badge, net.icon, Rect2(Vector2.ONE * 2, badge.size - Vector2.ONE * 4))
+		mesh.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+		var check: Label = _label(button, "✓", Rect2(badge.position + Vector2.ONE * (diameter - 19), Vector2(22, 22)), 15, Color.WHITE)
+		var stamp: StyleBoxFlat = StyleBoxFlat.new()
+		stamp.bg_color = Color("176b65")
+		stamp.set_corner_radius_all(12)
+		check.add_theme_stylebox_override("normal", stamp)
+		check.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		check.hide()
+		net_checks[net.id] = check
+		var text_x: float = badge.position.x + diameter + 7
+		var name_y: float = 3 if mobile else 9
+		_label(button, "%s %s" % [rank, net.display_name], Rect2(text_x, name_y, rect.size.x - text_x - 4, 30), 20)
+		_amount(button, _mark(7), Rect2(text_x, name_y + 30, rect.size.x - text_x - 4, 23), str(net.coin_cost), "每发 %d 金币" % net.coin_cost, 17)
 		net_buttons[net.id] = button
-	current_net_label = _label(self, "破网", Rect2(675, 860, 250, 34), 21, Color("e9d7a8"))
-	current_net_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	ammo_label = _label(self, "弹药 10,000", Rect2(935, 736, 286, 33), 20, Color("d4e8e3"))
-	ammo_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	var ammo_plate: Panel = _panel(self, Rect2(718, 846, 164, 42))
+	ammo_label = _amount(ammo_plate, _mark(8), Rect2(16, 0, 143, 42), "", "剩余弹药", 20)
 
 func _modal() -> Control:
 	var layer: Control = Control.new()
@@ -161,7 +258,7 @@ func _modal() -> Control:
 	layer.mouse_filter = Control.MOUSE_FILTER_STOP
 	add_child(layer)
 	var backdrop: ColorRect = ColorRect.new()
-	backdrop.color = Color(0.005, 0.025, 0.04, 0.57)
+	backdrop.color = Color(0.05, 0.24, 0.27, 0.30)
 	backdrop.size = Vector2(1600, 900)
 	layer.add_child(backdrop)
 	return layer
@@ -170,16 +267,17 @@ func _panel(parent: Node, rect: Rect2) -> Panel:
 	var panel: Panel = Panel.new()
 	panel.position = rect.position
 	panel.size = rect.size
-	panel.add_theme_stylebox_override("panel", _style(Color("0b303e"), Color("8b916e"), 24))
+	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	panel.add_theme_stylebox_override("panel", _style(Color("fff8e9"), Color("fffcef"), 21))
 	parent.add_child(panel)
 	return panel
 
 func _build_basket() -> void:
 	basket_layer = _modal()
 	var panel: Panel = _panel(basket_layer, Rect2(845, 174, 710, 567))
-	_label(panel, "今日渔获", Rect2(30, 21, 420, 48), 32, Color("f1dca9"))
-	_label(panel, "海面仍在流动 · 出售后金币入袋", Rect2(32, 76, 580, 35), 19, Color("9ebdbf"))
-	_button(panel, "关闭", Rect2(575, 25, 105, 49), func() -> void: basket_toggled.emit())
+	_label(panel, "鱼篓", Rect2(30, 21, 420, 48), 32, INK)
+	basket_record = _label(panel, "", Rect2(32, 76, 640, 35), 19, MUTED)
+	_button(panel, "关闭", Rect2(588, 25, 92, 48), func() -> void: basket_toggled.emit())
 	var scroll: ScrollContainer = ScrollContainer.new()
 	scroll.position = Vector2(28, 126)
 	scroll.size = Vector2(654, 342)
@@ -189,28 +287,54 @@ func _build_basket() -> void:
 	basket_rows.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	basket_rows.add_theme_constant_override("separation", 10)
 	scroll.add_child(basket_rows)
-	sell_all = _button(panel, "全部出售", Rect2(28, 485, 654, 57), func() -> void: sell_requested.emit(""))
+	sell_all = _button(panel, "全部出售", Rect2(62, 491, 586, 51), func() -> void: sell_requested.emit(""))
+	sell_all.theme_type_variation = &"SeaButton"
 	basket_layer.hide()
 
-func refresh(data: Dictionary, count: int) -> void:
-	target_wallet = int(data.wallet.coins)
+func refresh_wallet(wallet: Dictionary) -> void:
+	target_wallet = int(wallet.coins)
+	wallet_label.accessibility_name = "金币 %s" % format_amount(target_wallet)
 	if not wallet_initialized:
 		shown_wallet = target_wallet
 		wallet_initialized = true
-	ammo_label.text = "弹药  %s" % _format(int(data.wallet.ammo))
-	basket_button.text = "鱼篓  %d 尾" % count
-	sound_button.text = "声音 开" if data.settings.sound else "声音 关"
+	if shown_ammo != int(wallet.ammo):
+		shown_ammo = int(wallet.ammo)
+		ammo_label.text = "× %s" % format_amount(shown_ammo)
+		ammo_label.accessibility_name = "剩余弹药 %d 发" % shown_ammo
+
+func refresh_inventory(inventory: Array, count: int, best_net: int) -> void:
+	basket_button.text = "× %s" % format_amount(count)
+	basket_button.tooltip_text = "打开鱼篓"
+	basket_button.accessibility_name = "鱼篓，%d 尾" % count
+	basket_record.visible = best_net > 0
+	basket_record.text = "单网纪录　%d 尾" % best_net
+	if basket_open:
+		_build_basket_rows(inventory)
+
+func refresh_settings(settings: Dictionary) -> void:
+	sound_button.tooltip_text = "静音" if settings.sound else "开启声音"
+	sound_button.accessibility_name = sound_button.tooltip_text
+	sound_button.icon = _mark(2 if settings.sound else 3)
+	sound_check.set_pressed_no_signal(bool(settings.sound))
+	music_check.set_pressed_no_signal(bool(settings.get("music", true)))
+	flash_check.set_pressed_no_signal(bool(settings.reduce_flash))
+	quality_check.set_pressed_no_signal(settings.quality == "low")
+	volume_slider.set_value_no_signal(float(settings.volume))
+
+func select_net(id: String) -> void:
 	for net: NetDefinition in catalog.nets:
-		var selected: bool = net.id == data.selected_net_id
-		net_buttons[net.id].add_theme_stylebox_override("normal", _style(Color("244e54") if selected else Color("0c303d"), Color("e3c27e") if selected else Color("42676b"), 14))
-		if selected:
-			current_net_label.text = net.display_name
+		var selected: bool = net.id == id
+		net_buttons[net.id].theme_type_variation = &"SelectedNet" if selected else &"Button"
+		net_buttons[net.id].accessibility_description = "已选中" if selected else ""
+		net_checks[net.id].visible = selected
+
+func _build_basket_rows(inventory: Array) -> void:
 	for row: Node in basket_rows.get_children():
 		basket_rows.remove_child(row)
 		row.queue_free()
 	var total: int = 0
 	var grouped: Dictionary = {}
-	for entry: Dictionary in data.inventory:
+	for entry: Dictionary in inventory:
 		var id: String = entry.fish_id
 		if not grouped.has(id):
 			grouped[id] = {"quantity": 0, "income": 0, "prices": []}
@@ -226,68 +350,89 @@ func refresh(data: Dictionary, count: int) -> void:
 		basket_rows.add_child(row)
 		var image: TextureRect = TextureRect.new()
 		image.texture = catalog.fish[id].texture
+		image.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 		image.custom_minimum_size = Vector2(98, 78)
 		image.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		image.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 		row.add_child(image)
+		var details: VBoxContainer = VBoxContainer.new()
+		details.alignment = BoxContainer.ALIGNMENT_CENTER
+		details.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_child(details)
 		var label: Label = Label.new()
-		var prices: String = str(info.prices[0]) if info.prices.size() == 1 else "按捕获批次"
-		label.text = "%s × %d\n单价 %s 金币" % [catalog.fish[id].display_name, info.quantity, prices]
+		var prices: String = str(info.prices[0]) if info.prices.size() == 1 else "%d–%d" % [info.prices.min(), info.prices.max()]
+		label.text = "%s × %d" % [catalog.fish[id].display_name, info.quantity]
+		if catalog.fish[id].spawn_kind == "shark":
+			label.add_theme_color_override("font_color", Color("935119"))
 		label.add_theme_font_size_override("font_size", 20)
-		label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		row.add_child(label)
-		var button: Button = Button.new()
-		button.text = "出售  +%s" % _format(int(info.income))
-		button.focus_mode = Control.FOCUS_NONE
-		button.custom_minimum_size = Vector2(190, 68)
-		button.pressed.connect(func() -> void: sell_requested.emit(id))
-		row.add_child(button)
+		details.add_child(label)
+		var price_row: Control = Control.new()
+		price_row.custom_minimum_size = Vector2(0, 27)
+		details.add_child(price_row)
+		_amount(price_row, _mark(7), Rect2(0, 0, 235, 27), "%s / 尾" % prices, "每尾 %s 金币" % prices, 17)
+		if grouped.size() > 1:
+			var button: Button = Button.new()
+			button.text = "出售  +%s" % format_amount(int(info.income))
+			button.focus_mode = Control.FOCUS_NONE
+			button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+			button.custom_minimum_size = Vector2(170, 59)
+			button.pressed.connect(func() -> void: sell_requested.emit(id))
+			row.add_child(button)
 		total += int(info.income)
 	if grouped.is_empty():
 		var empty: Label = Label.new()
-		empty.text = "鱼篓还空着\n试着用渔网收获第一条鱼吧"
+		empty.text = "暂无渔获"
 		empty.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		empty.custom_minimum_size = Vector2(630, 240)
-		empty.add_theme_color_override("font_color", Color("9ebdbf"))
+		empty.add_theme_color_override("font_color", MUTED)
 		basket_rows.add_child(empty)
-	sell_all.text = "全部出售  +%s 金币" % _format(total)
+	sell_all.visible = not grouped.is_empty()
+	var sell_action: String = "出售" if grouped.size() == 1 else "全部出售"
+	sell_all.text = "%s  +%s" % [sell_action, format_amount(total)]
 	sell_all.disabled = total <= 0
-	sound_check.set_pressed_no_signal(bool(data.settings.sound))
-	flash_check.set_pressed_no_signal(bool(data.settings.reduce_flash))
-	quality_check.set_pressed_no_signal(data.settings.quality == "low")
-	volume_slider.set_value_no_signal(float(data.settings.volume))
 
 func _build_menu() -> void:
 	menu_layer = _modal()
 	menu_layer.z_index = 10
-	var panel: Panel = _panel(menu_layer, Rect2(440, 172, 720, 580))
-	menu_title = _label(panel, "潮汐暂歇", Rect2(36, 24, 648, 58), 36, Color("f1dca9"))
-	menu_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	menu_message = _label(panel, "", Rect2(40, 92, 640, 95), 22, Color("adc8c8"))
+	menu_panel = _panel(menu_layer, Rect2(480, 184, 640, 532))
+	menu_icon = _image(menu_panel, _mark(0), Rect2(34, 23, 52, 52))
+	menu_title = _label(menu_panel, "已暂停", Rect2(100, 20, 498, 58), 32, INK)
+	menu_message = _label(menu_panel, "", Rect2(36, 84, 568, 99), 22, MUTED)
 	menu_message.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	menu_message.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	supply_rewards = Control.new()
+	supply_rewards.position = Vector2(40, 89)
+	supply_rewards.size = Vector2(560, 80)
+	supply_rewards.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	menu_panel.add_child(supply_rewards)
+	_amount(supply_rewards, _mark(8), Rect2(48, 8, 210, 62), "× " + format_amount(EconomyService.SUPPLY_AMMO), "弹药 %d 发" % EconomyService.SUPPLY_AMMO, 29)
+	_amount(supply_rewards, _mark(7), Rect2(309, 8, 218, 62), "× " + format_amount(EconomyService.SUPPLY_COINS), "金币 %d" % EconomyService.SUPPLY_COINS, 29)
 	settings_box = VBoxContainer.new()
-	settings_box.position = Vector2(70, 197)
-	settings_box.size = Vector2(580, 240)
-	settings_box.add_theme_constant_override("separation", 8)
-	panel.add_child(settings_box)
+	settings_box.position = Vector2(36, 97)
+	settings_box.size = Vector2(568, 240)
+	settings_box.add_theme_constant_override("separation", 10)
+	menu_panel.add_child(settings_box)
 	sound_check = CheckButton.new()
-	sound_check.text = "音效"
+	sound_check.text = "声音"
 	sound_check.focus_mode = Control.FOCUS_NONE
 	sound_check.toggled.connect(func(value: bool) -> void: setting_changed.emit("sound", value))
 	settings_box.add_child(sound_check)
+	music_check = CheckButton.new()
+	music_check.text = "配乐"
+	music_check.focus_mode = Control.FOCUS_NONE
+	music_check.toggled.connect(func(value: bool) -> void: setting_changed.emit("music", value))
+	settings_box.add_child(music_check)
 	flash_check = CheckButton.new()
 	flash_check.text = "减少闪光"
 	flash_check.focus_mode = Control.FOCUS_NONE
 	flash_check.toggled.connect(func(value: bool) -> void: setting_changed.emit("reduce_flash", value))
 	settings_box.add_child(flash_check)
 	quality_check = CheckButton.new()
-	quality_check.text = "低画质 · 减少环境粒子"
+	quality_check.text = "低画质"
 	quality_check.focus_mode = Control.FOCUS_NONE
 	quality_check.toggled.connect(func(value: bool) -> void: setting_changed.emit("quality", "low" if value else "high"))
 	settings_box.add_child(quality_check)
 	var volume_text: Label = Label.new()
-	volume_text.text = "主音量"
+	volume_text.text = "音量"
 	settings_box.add_child(volume_text)
 	volume_slider = HSlider.new()
 	volume_slider.min_value = 0
@@ -296,19 +441,31 @@ func _build_menu() -> void:
 	volume_slider.custom_minimum_size.y = 36
 	volume_slider.focus_mode = Control.FOCUS_NONE
 	volume_slider.value_changed.connect(func(value: float) -> void: setting_changed.emit("volume", value))
+	for state: String in ["slider", "grabber_area", "grabber_area_highlight"]:
+		var track: StyleBoxFlat = StyleBoxFlat.new()
+		track.bg_color = Color("d3e2db") if state == "slider" else Color("297f78")
+		track.content_margin_top = 3
+		track.content_margin_bottom = 3
+		track.set_corner_radius_all(4)
+		volume_slider.add_theme_stylebox_override(state, track)
 	settings_box.add_child(volume_slider)
 	menu_buttons = HBoxContainer.new()
-	menu_buttons.position = Vector2(40, 480)
-	menu_buttons.size = Vector2(640, 65)
+	menu_buttons.size = Vector2(568, 54)
 	menu_buttons.alignment = BoxContainer.ALIGNMENT_CENTER
-	menu_buttons.add_theme_constant_override("separation", 18)
-	panel.add_child(menu_buttons)
+	menu_buttons.add_theme_constant_override("separation", 16)
+	menu_panel.add_child(menu_buttons)
 	menu_layer.hide()
 
 func show_menu(kind: String, message: String = "") -> void:
 	current_state = kind
 	menu_layer.show()
 	settings_box.visible = kind == "pause"
+	supply_rewards.visible = kind == "supply"
+	menu_message.visible = kind not in ["pause", "supply"]
+	menu_panel.size.y = 532 if kind == "pause" else 277
+	menu_panel.position.y = (900 - menu_panel.size.y) * 0.5
+	menu_buttons.position = Vector2(36, menu_panel.size.y - 89)
+	menu_icon.texture = _mark(4 if kind == "supply" else 0)
 	menu_message.text = message
 	for child: Node in menu_buttons.get_children():
 		menu_buttons.remove_child(child)
@@ -316,13 +473,11 @@ func show_menu(kind: String, message: String = "") -> void:
 	var actions: Array[Array] = []
 	match kind:
 		"pause":
-			menu_title.text = "潮汐暂歇"
-			menu_message.text = "海流为你停留，准备好了再出发。"
-			actions = [["继续游玩", "resume"], ["保存并退出", "quit"]]
+			menu_title.text = "已暂停"
+			actions = [["继续", "resume"], ["保存并退出", "quit"]]
 		"supply":
-			menu_title.text = "海港补给"
-			menu_message.text = "领取 1,000 发弹药与 5,000 金币\n免费，不限次数。"
-			actions = [["领取补给", "claim_supply"], ["返回海面", "resume"]]
+			menu_title.text = "免费补给"
+			actions = [["领取", "claim_supply"], ["返回", "resume"]]
 		"saving_error":
 			menu_title.text = "进度尚未保存"
 			actions = [["重试保存", "retry_save"]]
@@ -331,12 +486,15 @@ func show_menu(kind: String, message: String = "") -> void:
 			actions = [["重新读取", "retry_load"], ["新建存档…", "confirm_new"]]
 		"confirm_new":
 			menu_title.text = "确认新建存档"
-			menu_message.text = "当前文件将保留为归档，新的渔场从初始资源开始。"
+			menu_message.text = "现有存档将归档，新游戏从头开始。"
 			actions = [["确认新建", "new_game"], ["返回", "retry_load"]]
 	for action: Array in actions:
 		var button: Button = Button.new()
 		button.text = action[0]
-		button.custom_minimum_size = Vector2(245, 60)
+		button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		if action[1] in ["resume", "claim_supply", "retry_save", "retry_load"] and action == actions[0]:
+			button.theme_type_variation = &"SeaButton"
+		button.custom_minimum_size = Vector2(218, 54)
 		button.focus_mode = Control.FOCUS_NONE
 		button.pressed.connect(func() -> void: menu_requested.emit(action[1]))
 		menu_buttons.add_child(button)
@@ -345,29 +503,45 @@ func close_menu() -> void:
 	menu_layer.hide()
 	current_state = ""
 
-func toggle_basket() -> void:
+func toggle_basket(inventory: Array) -> void:
 	basket_open = not basket_open
+	if basket_open:
+		toast_time = 0
+		toast_label.hide()
+		basket_button.remove_theme_color_override("font_color")
+		_build_basket_rows(inventory)
 	basket_layer.visible = basket_open
+
+func show_first_catch() -> void:
+	if basket_open:
+		toast("点击出售渔获")
+	else:
+		basket_button.add_theme_color_override("font_color", Color("ffdc85"))
+		toast("打开鱼篓出售渔获")
 
 func toast(message: String) -> void:
 	toast_label.text = message
+	toast_label.show()
+	toast_label.reset_size()
+	toast_label.position.x = (size.x - toast_label.size.x) * 0.5
 	toast_time = 2.5
 
 func update_warning(state: String, remaining: float) -> void:
-	warning_label.visible = state == "warning" or state == "active"
-	warning_label.text = "星翼宝鲂即将经过  ·  %d" % ceili(remaining) if state == "warning" else "星翼宝鲂  ·  星光掠过海面"
+	warning_label.visible = state == "warning"
+	if warning_label.visible:
+		warning_label.text = "星翼宝鲂　%d 秒后出现" % ceili(remaining)
 
 func animate(delta: float) -> void:
 	var speed: float = absf(target_wallet - shown_wallet) / maxf(delta, wallet_seconds) if wallet_seconds > 0 else maxf(20, absf(target_wallet - shown_wallet) * 7)
 	shown_wallet = move_toward(shown_wallet, target_wallet, speed * delta)
 	wallet_seconds = maxf(0, wallet_seconds - delta)
-	wallet_label.text = _format(roundi(shown_wallet))
+	wallet_label.text = format_amount(roundi(shown_wallet))
 	wallet_pulse = maxf(0, wallet_pulse - delta)
 	wallet_bag.scale = Vector2.ONE * (1 + sin(wallet_pulse / 0.22 * PI) * 0.12)
 	toast_time = maxf(0, toast_time - delta)
 	toast_label.visible = toast_time > 0
 
-func _format(value: int) -> String:
+static func format_amount(value: int) -> String:
 	var digits: String = str(value)
 	var result: String = ""
 	for index: int in range(digits.length()):
@@ -375,11 +549,3 @@ func _format(value: int) -> String:
 			result += ","
 		result += digits[index]
 	return result
-
-func _draw() -> void:
-	draw_rect(Rect2(0, 0, 1600, 95), Color(0.015, 0.07, 0.105, 0.88))
-	draw_line(Vector2(40, 95), Vector2(1560, 95), Color(0.63, 0.73, 0.64, 0.35), 1)
-	draw_rect(Rect2(0, 766, 660, 134), Color(0.015, 0.07, 0.10, 0.94))
-	draw_rect(Rect2(940, 766, 660, 134), Color(0.015, 0.07, 0.10, 0.94))
-	draw_line(Vector2(40, 766), Vector2(660, 766), Color(0.67, 0.70, 0.52, 0.5), 1)
-	draw_line(Vector2(940, 766), Vector2(1560, 766), Color(0.67, 0.70, 0.52, 0.5), 1)

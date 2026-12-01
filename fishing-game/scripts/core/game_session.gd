@@ -3,6 +3,7 @@ extends Node2D
 
 enum State { PLAYING, PAUSED, SAVING_ERROR, LOAD_ERROR }
 var state: State = State.PLAYING
+@onready var music: AudioStreamPlayer = $LagoonMusic
 var catalog: GameCatalog
 var economy: EconomyService = EconomyService.new()
 var saves: SaveRepository = SaveRepository.new()
@@ -21,6 +22,7 @@ var next_id: int = 1
 var clock: float = 0
 var save_elapsed: float = 0
 var dirty: bool = false
+var inventory_changed: bool = false
 var pending_feedback: Array[Callable] = []
 var notice_cooldown: float = 0
 var last_bonus_state: String = "waiting"
@@ -68,12 +70,14 @@ func _load_game() -> void:
 		_new_game()
 		return
 	economy.data = loaded
+	state = State.PLAYING
 	_restore(loaded.session_snapshot)
 	economy.data.selected_net_id = catalog.net_by_id(str(economy.data.selected_net_id)).id
 	_apply_settings()
-	hud.refresh(economy.data, economy.inventory_count())
+	hud.refresh_wallet(economy.data.wallet)
+	hud.refresh_inventory(economy.data.inventory, economy.inventory_count(), economy.best_net)
+	hud.select_net(str(economy.data.selected_net_id))
 	hud.close_menu()
-	state = State.PLAYING
 	inputs.clear()
 	if not saves.recovery_message.is_empty():
 		hud.toast(saves.recovery_message)
@@ -88,14 +92,15 @@ func _new_game() -> void:
 	director.initialize(rng)
 	cannon.angle = 0
 	cannon.cooldown = 0
-	_spawn(catalog.fish.golden_grouper, 1, 0)
-	if not fishes.is_empty():
-		fishes[0].position.x = 680
-		fishes[0].origin.x = 680
-		fishes[0].state = FishActor.State.SWIMMING
+	_spawn(catalog.fish.golden_grouper, 1, 0, Vector2(680, 325))
+	var sardine: FishDefinition = catalog.fish.silver_sardine
+	_spawn(sardine, sardine.group_range.x, 0, Vector2(500, 505))
+	director.timers.school = rng.randf_range(7, 12)
 	state = State.PLAYING
 	hud.close_menu()
 	_apply_settings()
+	pending_feedback.append(hud.select_net.bind(str(economy.data.selected_net_id)))
+	inventory_changed = true
 	dirty = true
 	_flush()
 
@@ -132,10 +137,15 @@ func _physics_process(delta: float) -> void:
 	var reduced: bool = bool(economy.data.settings.reduce_flash)
 	seabed.simulate(delta, reduced)
 	cannon.simulate(delta, 0.0 if hud.basket_open else inputs.turn_axis())
-	if not hud.basket_open and inputs.fire:
+	if not hud.basket_open and inputs.consume_fire():
 		_fire()
+	var shark_position: Vector2 = Vector2.INF
 	for fish: FishActor in fishes:
-		fish.simulate(delta, reduced)
+		if fish.definition.spawn_kind == "shark" and fish.state in [FishActor.State.ENTERING, FishActor.State.SWIMMING, FishActor.State.ESCAPING]:
+			shark_position = fish.position
+			break
+	for fish: FishActor in fishes:
+		fish.simulate(delta, reduced, shark_position)
 	fishes = fishes.filter(_keep_fish)
 	shots.simulate(delta, fishes, _resolve_net)
 	director.simulate(delta, hud.basket_open, fishes, catalog, rng, _spawn)
@@ -161,7 +171,7 @@ func _keep_fish(fish: FishActor) -> bool:
 		return false
 	return fish.state not in [FishActor.State.CAPTURED, FishActor.State.REWARDING]
 
-func _spawn(definition: FishDefinition, count: int, formation: int) -> void:
+func _spawn(definition: FishDefinition, count: int, formation: int, lead_position: Vector2 = Vector2.INF) -> void:
 	var group: int = _id()
 	var direction: int = 1 if rng.randf() < 0.5 else -1
 	var base_y: float = rng.randf_range(245, 520)
@@ -179,16 +189,23 @@ func _spawn(definition: FishDefinition, count: int, formation: int) -> void:
 			2: offset = Vector2(-index * 33, (index % 2) * 43 - 22)
 			3: offset = Vector2(-index * 32 + rng.randf_range(-12, 12), rng.randf_range(-65, 65))
 		var start: Vector2 = Vector2(-definition.length * 0.5 - 30 if direction == 1 else 1630 + definition.length * 0.5, base_y)
+		if lead_position != Vector2.INF:
+			start = Vector2(lead_position.x if direction == 1 else 1600 - lead_position.x, lead_position.y)
 		start += Vector2(offset.x * direction, offset.y)
 		var data: Dictionary = {"id": _id(), "school": group, "position": [start.x, start.y], "origin": [start.x, start.y],
 			"direction": direction, "speed": speed * (1 + index * 0.002), "age": 0.0,
 			"phase": phase + index * 0.08, "amplitude": amplitude, "life": 65.0}
 		var fish: FishActor = FishActor.new()
 		fish.setup(definition, data)
+		if lead_position != Vector2.INF:
+			fish.state = FishActor.State.SWIMMING
 		fish_layer.add_child(fish)
 		fishes.append(fish)
 	if definition.spawn_kind == "shark":
-		pending_feedback.append(func() -> void: hud.toast("深海巨鲨，正从远海游来…"))
+		pending_feedback.append(func() -> void:
+			effects.sound("fire", 0.45)
+			hud.toast("深海巨鲨出现")
+		)
 	dirty = true
 
 func _id() -> int:
@@ -202,7 +219,7 @@ func _fire() -> void:
 	var net: NetDefinition = catalog.net_by_id(str(economy.data.selected_net_id))
 	if not economy.spend(net):
 		if notice_cooldown <= 0:
-			hud.toast("补给箱已备好，随时免费领取金币和弹药。")
+			hud.toast("弹药不足，点击补给" if int(economy.data.wallet.ammo) < net.ammo_cost else "金币不足，点击补给")
 			notice_cooldown = 2.5
 		return
 	shots.launch(_id(), cannon.muzzle(), cannon.direction_vector(), net.freeze())
@@ -212,30 +229,41 @@ func _fire() -> void:
 
 func _resolve_net(center: Vector2, net: Dictionary) -> void:
 	var caught: Array[FishActor] = []
-	var hit: Array[FishActor] = []
+	var basket_count: int = 0
+	var event_reward: int = director.event.reward
 	for fish: FishActor in fishes:
 		if not resolver.covered(fish, center, float(net.radius)):
 			continue
 		if resolver.succeeds(fish, net, rng):
 			if fish.definition.reward_mode == "bonus_direct":
 				fish.state = FishActor.State.REWARDING
-				economy.bonus()
+				economy.bonus(event_reward)
 				director.start_reward()
 			else:
 				fish.state = FishActor.State.CAPTURED
 				economy.capture(fish.definition, fish.instance_id)
+				basket_count += 1
+				inventory_changed = true
+				if int(economy.data.statistics.captured) == 1:
+					pending_feedback.append(hud.show_first_catch)
 			caught.append(fish)
 		else:
-			hit.append(fish)
+			fish.hit()
+	var new_record: bool = economy.record_multi_catch(basket_count)
 	pending_feedback.append(func() -> void:
 		effects.open_net(center, net)
-		for fish: FishActor in hit:
-			if is_instance_valid(fish):
-				fish.hit()
 		for fish: FishActor in caught:
-			effects.capture_fish(fish, net, fish.definition.reward_mode == "bonus_direct")
+			effects.capture_fish(fish, net, basket_count >= 2, event_reward)
 			if fish.definition.reward_mode == "bonus_direct":
 				hud.wallet_seconds = director.event.reward_seconds
+		if not caught.is_empty():
+			effects.sound("capture")
+		if basket_count >= 2:
+			var message: String = "一网 %d 尾" % basket_count
+			if new_record:
+				message += " · 新纪录"
+			var at: Vector2 = center.clamp(Vector2(185, 195), Vector2(1415, 680))
+			effects.floating(message, at - Vector2(0, 40), Color("ffdc85"), 2.0)
 	)
 	dirty = true
 
@@ -254,15 +282,20 @@ func _flush() -> bool:
 	economy.data.session_snapshot = _snapshot()
 	if not saves.write_save(economy.data):
 		state = State.SAVING_ERROR
+		_pause_audio(true)
 		inputs.clear()
 		hud.show_menu("saving_error", saves.last_error)
 		return false
+	if dirty:
+		hud.refresh_wallet(economy.data.wallet)
+	if inventory_changed:
+		hud.refresh_inventory(economy.data.inventory, economy.inventory_count(), economy.best_net)
+		inventory_changed = false
 	dirty = false
 	save_elapsed = 0
 	for feedback: Callable in pending_feedback:
 		feedback.call()
 	pending_feedback.clear()
-	hud.refresh(economy.data, economy.inventory_count())
 	return true
 
 func _input(event: InputEvent) -> void:
@@ -289,18 +322,21 @@ func _unhandled_input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 
 func _select_net(id: String) -> void:
-	if state != State.PLAYING:
+	if state != State.PLAYING or economy.data.selected_net_id == id:
 		return
 	economy.data.selected_net_id = id
 	dirty = true
-	pending_feedback.append(func() -> void: effects.sound("ui"))
+	pending_feedback.append(func() -> void:
+		hud.select_net(id)
+		effects.sound("ui")
+	)
 	_flush()
 
 func _toggle_basket() -> void:
 	if state != State.PLAYING:
 		return
 	inputs.clear()
-	hud.toggle_basket()
+	hud.toggle_basket(economy.data.inventory)
 	effects.sound("ui")
 
 func _sell(id: String) -> void:
@@ -309,7 +345,8 @@ func _sell(id: String) -> void:
 	var income: int = economy.sell(id)
 	if income > 0:
 		dirty = true
-		pending_feedback.append(func() -> void: effects.sold(income))
+		inventory_changed = true
+		pending_feedback.append(effects.sold.bind(income))
 		_flush()
 
 func _setting(key: String, value: Variant) -> void:
@@ -321,6 +358,11 @@ func _setting(key: String, value: Variant) -> void:
 	_flush()
 
 func _apply_settings() -> void:
+	hud.refresh_settings(economy.data.settings)
+	AudioServer.set_bus_mute(0, not bool(economy.data.settings.sound))
+	AudioServer.set_bus_mute(AudioServer.get_bus_index(&"Music"), not bool(economy.data.settings.get("music", true)))
+	if state == State.PLAYING and not music.playing and not music.stream_paused:
+		music.play()
 	effects.sound_enabled = bool(economy.data.settings.sound)
 	effects.reduce_flash = bool(economy.data.settings.reduce_flash)
 	effects.low_quality = economy.data.settings.quality == "low"
@@ -357,7 +399,7 @@ func _menu(action: String) -> void:
 			economy.supply()
 			dirty = true
 			pending_feedback.append(func() -> void:
-				hud.toast("补给已送达  +1,000 弹药  +5,000 金币")
+				hud.toast("已领取补给")
 				effects.sound("supply")
 			)
 			if _flush():
@@ -380,10 +422,20 @@ func _menu(action: String) -> void:
 					hud.show_menu("load_error", saves.last_error)
 		"quit":
 			if state == State.PAUSED and _flush():
-				quitting = true
-				get_tree().quit()
+				_quit_game()
+
+func _quit_game() -> void:
+	if quitting:
+		return
+	quitting = true
+	music.stop()
+	get_tree().paused = true
+	# 流式音轨在混音线程释放，留出最后一轮音频缓冲再关闭场景。
+	await get_tree().create_timer(0.12 + AudioServer.get_time_to_next_mix()).timeout
+	get_tree().quit()
 
 func _pause_audio(paused: bool) -> void:
+	music.stream_paused = paused
 	for player: AudioStreamPlayer in effects.players:
 		player.stream_paused = paused
 
@@ -397,8 +449,7 @@ func _notification(what: int) -> void:
 		if state == State.LOAD_ERROR:
 			get_tree().quit()
 		elif state != State.SAVING_ERROR and _flush():
-			quitting = true
-			get_tree().quit()
+			_quit_game()
 	elif what == NOTIFICATION_WM_GO_BACK_REQUEST:
 		if state == State.PLAYING:
 			if hud.basket_open:
@@ -409,6 +460,8 @@ func _notification(what: int) -> void:
 			_menu("resume")
 
 func _check_orientation() -> void:
+	effects.wallet_target = hud.wallet_bag.get_global_rect().get_center()
+	effects.basket_target = hud.basket_button.get_global_rect().get_center()
 	if not inputs.mobile:
 		return
 	var size: Vector2i = DisplayServer.window_get_size()
@@ -428,5 +481,5 @@ func _check_orientation() -> void:
 	var factor: float = minf(mobile_safe_rect.size.x / 1600, mobile_safe_rect.size.y / 900)
 	hud.scale = Vector2.ONE * factor
 	hud.position = upper + (mobile_safe_rect.size - Vector2(1600, 900) * factor) * 0.5
-	effects.wallet_target = hud.position + Vector2(1248, 50) * factor
-	effects.basket_target = hud.position + Vector2(1430, 692) * factor
+	effects.wallet_target = hud.wallet_bag.get_global_rect().get_center()
+	effects.basket_target = hud.basket_button.get_global_rect().get_center()

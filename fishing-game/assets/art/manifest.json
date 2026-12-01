@@ -81,11 +81,19 @@
   },
   {
     "file": "assets/art/seabed.png",
-    "width": 1672,
-    "height": 941,
+    "width": 2560,
+    "height": 1440,
     "alpha": false,
     "source": "OpenAI built-in image_gen.imagegen",
-    "processing": "TinyPNG 网站压缩一次；保留尺寸和透明通道；鱼图集沿用已核对的 AtlasTexture 区域；Godot 运行时缩放与动画"
+    "processing": "以原海床为风格参考新绘远景；生成图 1672×941，按 16:9 输出 2560×1440 后经 TinyPNG 网站压缩"
+  },
+  {
+    "file": "assets/art/reef_plants.png",
+    "width": 1536,
+    "height": 1024,
+    "alpha": true,
+    "source": "OpenAI built-in image_gen.imagegen",
+    "processing": "TinyPNG 网站压缩；透明二行二列图集，供软珊瑚和水草共用细分网格"
   },
   {
     "file": "assets/art/starwing_bonus.png",
@@ -94,5 +102,29 @@
     "alpha": true,
     "source": "OpenAI built-in image_gen.imagegen",
     "processing": "TinyPNG 网站压缩一次；保留尺寸和透明通道；鱼图集沿用已核对的 AtlasTexture 区域；Godot 运行时缩放与动画"
+  },
+  {
+    "file": "assets/art/net_cards.png",
+    "width": 1536,
+    "height": 1024,
+    "alpha": true,
+    "source": "OpenAI built-in image_gen.imagegen",
+    "processing": "TinyPNG 网站压缩；三列两行，Godot 按 512×512 区域读取六档网具插画"
+  },
+  {
+    "file": "assets/art/reef_fish.png",
+    "width": 1254,
+    "height": 1254,
+    "alpha": true,
+    "source": "OpenAI built-in image_gen.imagegen",
+    "processing": "TinyPNG 网站压缩；六种鱼按各自轮廓配置 AtlasTexture 区域，运行时共用纹理"
+  },
+  {
+    "file": "assets/art/ocean_fish.png",
+    "width": 1254,
+    "height": 1254,
+    "alpha": true,
+    "source": "OpenAI built-in image_gen.imagegen",
+    "processing": "TinyPNG 网站压缩；六种鱼按各自轮廓配置 AtlasTexture 区域，运行时共用纹理"
   }
 ]

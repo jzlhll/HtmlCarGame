@@ -1,14 +1,20 @@
 class_name EconomyService
 extends RefCounted
 
+const SUPPLY_AMMO: int = 1000
+const SUPPLY_COINS: int = 5000
+
 var data: Dictionary = {}
+var best_net: int:
+	get:
+		return int(data.statistics.get("best_net", 0))
 
 func new_game() -> void:
 	data = {"schema_version": 1, "initialized": true,
 		"wallet": {"coins": 50000, "ammo": 10000}, "inventory": [],
 		"selected_net_id": "net_qingxi",
-		"settings": {"sound": true, "volume": 0.7, "reduce_flash": false, "quality": "high"},
-		"statistics": {"captured": 0, "sold": 0, "bonus": 0}, "session_snapshot": {}}
+		"settings": {"sound": true, "music": true, "volume": 0.7, "reduce_flash": false, "quality": "high"},
+		"statistics": {"captured": 0, "sold": 0, "bonus": 0, "best_net": 0}, "session_snapshot": {}}
 
 func spend(net: NetDefinition) -> bool:
 	if int(data.wallet.coins) < net.coin_cost or int(data.wallet.ammo) < net.ammo_cost:
@@ -40,12 +46,18 @@ func sell(fish_id: String = "") -> int:
 	data.wallet.coins = int(data.wallet.coins) + income
 	return income
 
-func supply() -> void:
-	data.wallet.coins = int(data.wallet.coins) + 5000
-	data.wallet.ammo = int(data.wallet.ammo) + 1000
+func record_multi_catch(count: int) -> bool:
+	if count < 2 or count <= best_net:
+		return false
+	data.statistics.best_net = count
+	return true
 
-func bonus() -> void:
-	data.wallet.coins = int(data.wallet.coins) + 3600
+func supply() -> void:
+	data.wallet.coins = int(data.wallet.coins) + SUPPLY_COINS
+	data.wallet.ammo = int(data.wallet.ammo) + SUPPLY_AMMO
+
+func bonus(amount: int) -> void:
+	data.wallet.coins = int(data.wallet.coins) + amount
 	data.statistics.bonus = int(data.statistics.bonus) + 1
 
 func inventory_count() -> int:

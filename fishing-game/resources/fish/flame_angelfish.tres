@@ -1,0 +1,21 @@
+[gd_resource type="Resource" script_class="FishDefinition" load_steps=4 format=3]
+[ext_resource type="Script" path="res://scripts/gameplay/fish_definition.gd" id="1"]
+[ext_resource type="Texture2D" path="res://assets/art/reef_fish.png" id="2"]
+[sub_resource type="AtlasTexture" id="FishTexture"]
+atlas = ExtResource("2")
+region = Rect2(632.0, 821.0, 580.0, 389.0)
+filter_clip = true
+
+[resource]
+script = ExtResource("1")
+id = "flame_angelfish"
+display_name = "火焰神仙鱼"
+reward_mode = "inventory"
+p_base = 0.26
+sale_value = 68
+length = 98.0
+collision_ratio = Vector2(0.34, 0.25)
+speed_range = Vector2(50, 80)
+texture = SubResource("FishTexture")
+group_range = Vector2i(1, 2)
+spawn_kind = "medium"

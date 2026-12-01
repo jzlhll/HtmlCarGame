@@ -6,6 +6,6 @@ id = "starwing_bonus"
 first_interval = Vector2(35, 55)
 interval = Vector2(75, 120)
 warning_seconds = 3.0
-reward = 3600
+reward = 1200
 reward_seconds = 4.8
 coin_batches = 12

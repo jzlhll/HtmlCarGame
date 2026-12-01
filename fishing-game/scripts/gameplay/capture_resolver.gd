@@ -4,6 +4,9 @@ extends RefCounted
 func covered(fish: FishActor, center: Vector2, radius: float) -> bool:
 	if not fish.can_capture():
 		return false
+	var reach: float = radius + fish.collision_radius
+	if center.distance_squared_to(fish.global_position) > reach * reach:
+		return false
 	var polygon: PackedVector2Array = fish.collision_polygon()
 	if Geometry2D.is_point_in_polygon(center, polygon):
 		return true

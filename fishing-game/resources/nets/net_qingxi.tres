@@ -1,14 +1,19 @@
-[gd_resource type="Resource" script_class="NetDefinition" load_steps=3 format=3]
+[gd_resource type="Resource" script_class="NetDefinition" load_steps=5 format=3]
 [ext_resource type="Script" path="res://scripts/gameplay/net_definition.gd" id="1"]
 [ext_resource type="Texture2D" path="res://assets/art/cast_net_torn.png" id="2"]
+[ext_resource type="Texture2D" path="res://assets/art/net_cards.png" id="3"]
+[sub_resource type="AtlasTexture" id="CardIcon"]
+atlas = ExtResource("3")
+region = Rect2(0, 0, 512, 512)
+filter_clip = true
 [resource]
 script = ExtResource("1")
 id = "net_qingxi"
 display_name = "破网"
-icon = ExtResource("2")
+icon = SubResource("CardIcon")
 tier = 1
 mesh_texture = ExtResource("2")
-coin_cost = 1
+coin_cost = 6
 radius = 64.0
-probability_factor = 1.0
+probability_factor = 0.55
 effect_theme = Color(0.6666666666666666, 0.5568627450980392, 0.41568627450980394, 1)
