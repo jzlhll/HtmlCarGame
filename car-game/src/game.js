@@ -1,4 +1,5 @@
-import { VEHICLES, MAX_RANK, LEVELS, FIRST_LEVEL_EVENTS, SECOND_LEVEL_EVENTS, DISASTERS, TANKER, DEATH_ANIMATION, RULES_VERSION, XP, POINT_LOSS, HUNGER, VEHICLE_DEFENSE, SEASONS, SEASON_CYCLE, PLAYER_START_SPEED, AUTO_ACCELERATION, MANUAL_ACCELERATION, NITRO, REAR_END_INVINCIBLE_SECONDS, DEBUG_REVIVE_SECONDS, RESCUE_LIMIT, REVIVE_CLEAR_AHEAD, ROAD_INFRASTRUCTURE, ROAD_DIFFICULTY, ROADBLOCKS, POLICE, laneD, clamp, lerp, approach, random } from './config.js';
+import { DrivingCourse } from './courses.js';
+import { MOUNTAIN, LEVEL_NAMES, VEHICLES, MAX_RANK, LEVELS, FIRST_LEVEL_EVENTS, SECOND_LEVEL_EVENTS, DISASTERS, TANKER, DEATH_ANIMATION, RULES_VERSION, XP, POINT_LOSS, HUNGER, VEHICLE_DEFENSE, SEASONS, SEASON_CYCLE, PLAYER_START_SPEED, AUTO_ACCELERATION, MANUAL_ACCELERATION, NITRO, REAR_END_INVINCIBLE_SECONDS, DEBUG_REVIVE_SECONDS, RESCUE_LIMIT, REVIVE_CLEAR_AHEAD, ROAD_INFRASTRUCTURE, ROAD_DIFFICULTY, ROADBLOCKS, POLICE, laneD, clamp, lerp, approach, random } from './config.js';
 import { Road } from './road.js';
 import { Traffic } from './traffic.js';
 import { RoadHazards, MUD_SECONDS, surfaceContact } from './hazards.js';
@@ -27,13 +28,22 @@ function motionSnapshot(target,old,time,out){
 
 export class Game {
   constructor(store,input,notify){
-    this.store=store;this.keyboardMode=new KeyboardMode();this.input=input;this.notify=notify;this.state='READY';this.carColor=store.getColor();this.deathTime=0;this.pendingRescue=false;this.debugMode=false;this.debugSecondLevel=false;this.debugThirdLevel=false;this.debugRun=false;this.debugInvincibleUntil=0;this.renderer=null;this.onChange=()=>{};this.collisionCandidates=[];this.collisionGroup=[];this.separatedCars=new Set();this.collisionBegin={};this.collisionSites=[];this.collisionWalls=[];this.collisionWorks=[];this.collisionHazards=[];this.preview();
+    this.selectedLevel=1;this.store=store;this.keyboardMode=new KeyboardMode();this.input=input;this.notify=notify;this.state='READY';this.carColor=store.getColor();this.deathTime=0;this.pendingRescue=false;this.debugMode=false;this.debugSecondLevel=false;this.debugThirdLevel=false;this.debugRun=false;this.debugInvincibleUntil=0;this.renderer=null;this.onChange=()=>{};this.collisionCandidates=[];this.collisionGroup=[];this.separatedCars=new Set();this.collisionBegin={};this.collisionSites=[];this.collisionWalls=[];this.collisionWorks=[];this.collisionHazards=[];this.preview();
   }
-  preview(){this.renderer?.resetRun();this.seed=6183;this.whiteHorse=new WhiteHorseEvent(this.seed);this.police=new PoliceEvent(this.seed);this.quiz=null;this.failedQuiz=null;this.caught=null;this.rescueUsed=0;this.deathTime=0;this.pendingRescue=false;this.weather=new SeasonalWeather(this.seed);this.road=new Road(this.seed);this.infrastructure=new RoadInfrastructure(this.road);this.hazards=new RoadHazards(this.road);this.crossings=new CrossingCows(this.road);this.shell=new Shelling(this.seed);this.nitro=new Nitro();this.player={s:0,route:null,distance:0,d:laneD(1),rank:1,speed:PLAYER_START_SPEED,xp:XP[1],defense:VEHICLE_DEFENSE[1].max,push:0,sidePush:0,sidePushTime:0,mud:0,yaw:0,invincibleUntil:0};this.traffic=new Traffic(this.road,this.seed);this.level=1;this.levelStartedAt=0;this.levelExit=null;this.renderPreviousPlayer=null;this.dinosaurs=null;this.arsenal=null;this.disasters=null;this.activeSeconds=0;this.nextHungerAt=HUNGER.intervalSeconds;this.startSeason=0;this.eaten=Array(MAX_RANK).fill(0);this.highestRank=1;this.scraping=false;this.debugRun=false;this.debugInvincibleUntil=0;}
-  async start(level=this.debugThirdLevel?3:this.debugSecondLevel?2:1){
+  preview(){this.course=null;this.renderer?.resetRun();this.seed=6183;this.whiteHorse=new WhiteHorseEvent(this.seed);this.police=new PoliceEvent(this.seed);this.quiz=null;this.failedQuiz=null;this.caught=null;this.rescueUsed=0;this.deathTime=0;this.pendingRescue=false;this.weather=new SeasonalWeather(this.seed);this.road=new Road(this.seed);this.infrastructure=new RoadInfrastructure(this.road);this.hazards=new RoadHazards(this.road);this.crossings=new CrossingCows(this.road);this.shell=new Shelling(this.seed);this.nitro=new Nitro();this.player={s:0,route:null,distance:0,d:laneD(1),rank:1,speed:PLAYER_START_SPEED,xp:XP[1],defense:VEHICLE_DEFENSE[1].max,push:0,sidePush:0,sidePushTime:0,mud:0,yaw:0,invincibleUntil:0};this.traffic=new Traffic(this.road,this.seed);this.level=1;this.levelStartedAt=0;this.levelExit=null;this.renderPreviousPlayer=null;this.dinosaurs=null;this.arsenal=null;this.disasters=null;this.activeSeconds=0;this.nextHungerAt=HUNGER.intervalSeconds;this.startSeason=0;this.eaten=Array(MAX_RANK).fill(0);this.highestRank=1;this.scraping=false;this.debugRun=false;this.debugInvincibleUntil=0;}
+  get startLevel(){
+    if(this.state==='RESULT'&&this.course)return this.level;
+    if(this.state==='READY'&&this.restartLevel)return this.restartLevel;
+    if(this.debugThirdLevel)return 3;
+    if(this.debugSecondLevel)return 2;
+    return this.debugMode?this.selectedLevel:Math.min(this.selectedLevel,this.store.data.unlockedLevel);
+  }
+  async start(level=this.startLevel){
     if(!['READY','RESULT'].includes(this.state)&&!(this.state==='LEVEL_CLEAR'&&level===this.level+1))return;
     if(['READY','RESULT'].includes(this.state)&&!this.keyboardMode.startReady())return;
+    if(!Number.isInteger(level)||level<1||level>LEVEL_NAMES.length)return;
     this.keyboardMode.resetStart();
+    this.restartLevel=null;
     this.audio?.ensure();
     this.debugRun=this.debugMode||this.debugSecondLevel||this.debugThirdLevel;this.debugInvincibleUntil=0;
     this.state='PREPARING';this.onChange();
@@ -42,12 +52,13 @@ export class Game {
     try{
       this.seed=crypto.getRandomValues(new Uint32Array(1))[0];this.runId=crypto.randomUUID();
       this.whiteHorse=new WhiteHorseEvent(this.seed,level);this.police=new PoliceEvent(this.seed,level);this.quiz=null;this.failedQuiz=null;this.caught=null;this.rescueUsed=0;this.weather=new SeasonalWeather(this.seed);
-      this.road=new Road(this.seed,{flat:level===3});this.infrastructure=new RoadInfrastructure(this.road);this.hazards=new RoadHazards(this.road);this.crossings=new CrossingCows(this.road);this.shell=new Shelling(this.seed);this.nitro=new Nitro();this.player={s:0,route:null,distance:0,d:laneD(1),rank:1,speed:PLAYER_START_SPEED,xp:XP[1],defense:VEHICLE_DEFENSE[1].max,push:0,sidePush:0,sidePushTime:0,mud:0,yaw:0,invincibleUntil:0};
+      this.course=level>=4?new DrivingCourse(level):null;
+      this.road=new Road(this.seed,{flat:level===3,courseLevel:this.course?level:0});this.infrastructure=new RoadInfrastructure(this.road);this.hazards=new RoadHazards(this.road,level<3);this.crossings=new CrossingCows(this.road);this.shell=new Shelling(this.seed);this.nitro=new Nitro();this.player={s:0,route:null,distance:0,d:laneD(1),rank:1,speed:PLAYER_START_SPEED,xp:XP[1],defense:VEHICLE_DEFENSE[1].max,push:0,sidePush:0,sidePushTime:0,mud:0,yaw:0,invincibleUntil:0};
       this.level=level;this.levelStartedAt=0;this.levelExit=null;this.renderPreviousPlayer=null;this.activeSeconds=0;
       this.dinosaurs=level===2?new DinosaurEvents(this.road,0):null;
       this.arsenal=level===2?new Arsenal(this.road):null;
       this.disasters=level===3?new DisasterEvents(this.seed):null;
-      if(level===3){this.road.structures=[];this.hazards.plan=[];this.hazards.orderedPlan=[];this.crossings.timer=Infinity;this.shell.nextAt=Infinity;}
+      if(level===3)this.road.structures=[];
       if(this.dinosaurs){this.crossings=this.dinosaurs;this.shell.nextAt=Infinity;}
       this.traffic=new Traffic(this.road,this.seed);this.traffic.level=level;this.traffic.populate(this.player);
       this.startSeason=this.seed%4;this.eaten=Array(MAX_RANK).fill(0);this.highestRank=1;
@@ -71,7 +82,7 @@ export class Game {
   }
   space(){if(this.state==='READY'||this.state==='RESULT')this.start();else if(this.state==='LEVEL_CLEAR')this.start(this.level+1);else if(this.state==='RUNNING')this.pause();else if(this.state==='PAUSED'){this.audio?.ensure();this.input.clear();this.state='RUNNING';this.onChange();}}
   get levelSeconds(){return this.activeSeconds-this.levelStartedAt;}
-  get levelDuration(){return this.level===1?LEVELS.firstSeconds:this.level===2?LEVELS.secondSeconds:LEVELS.thirdSeconds;}
+  get levelDuration(){return this.level===1?LEVELS.firstSeconds:this.level===2?LEVELS.secondSeconds:this.level===3?LEVELS.thirdSeconds:LEVELS.missionSeconds;}
   get levelCountdown(){
     const remaining=this.levelDuration-this.levelSeconds;
     return remaining>0&&remaining<=LEVELS.countdownSeconds+1e-8?Math.ceil(remaining-1e-8):0;
@@ -85,7 +96,7 @@ export class Game {
   }
   beginLevelExit(){
     // 只推进驶离模型；逻辑位置、成绩和场景原点停在通关时刻。
-    this.levelExit={time:0,s:this.player.s,d:this.player.d,route:this.player.route,speed:Math.max(this.player.speed,LEVELS.exitSpeed)};
+    this.levelExit={time:0,s:this.player.s,d:this.player.d,route:this.player.route,speed:this.level===4?0:Math.max(this.player.speed,LEVELS.exitSpeed)};
     this.traffic.cars=[];this.police.police=null;this.police.nets=[];this.crossings.cows=[];
     this.whiteHorse.horse=null;this.whiteHorse.buff=null;this.infrastructure.trains=[];
     this.weather.event=null;this.weather.hazards=[];this.weather.starts=[];this.shell.shells=[];this.shell.craters=[];
@@ -94,7 +105,8 @@ export class Game {
   }
   restart(){
     if(this.state==='PREPARING')return;
-    this.input.clear();this.nitro.stop();this.state='READY';this.keyboardMode.resetStart();this.onChange();this.start();
+    const level=this.course&&this.state!=='READY'?this.level:this.startLevel;
+    this.input.clear();this.nitro.stop();this.state='READY';this.restartLevel=level;this.keyboardMode.resetStart();this.onChange();this.start(level);
   }
   policeContact(rescue=false){
     // 警车拦查或致命救援共用题目流程；驾驶时间与音效暂停，答题按真实时间倒计时。
@@ -297,7 +309,7 @@ export class Game {
     this.saved=true;
     this.nitro.stop();
     this.renderer?.resetEffects();
-    this.result={runId:this.runId,runSeed:this.seed,level:this.level,startSeason:this.level===3?'火山':SEASONS[this.startSeason],rulesVersion:RULES_VERSION,endedAt:new Date().toISOString(),endReason:reason,deathCause:reason==='death'?this.cause:null,failedQuiz:reason==='death'?this.failedQuiz:null,distanceMeters:this.player.distance,score:Math.floor(this.player.distance),activeSeconds:this.activeSeconds,highestRank:this.highestRank,eatenByType:[...this.eaten]};
+    this.result={runId:this.runId,runSeed:this.seed,level:this.level,startSeason:this.course?LEVEL_NAMES[this.level-1]:this.level===3?'火山':SEASONS[this.startSeason],rulesVersion:RULES_VERSION,endedAt:new Date().toISOString(),endReason:reason,deathCause:reason==='death'?this.cause:null,failedQuiz:reason==='death'?this.failedQuiz:null,distanceMeters:this.player.distance,score:Math.floor(this.player.distance),activeSeconds:this.activeSeconds,highestRank:this.highestRank,eatenByType:[...this.eaten]};
     if(!this.debugRun)this.store.record(this.result);
     this.audio?.result();
     this.state='RESULT';this.input.clear();this.onChange();
@@ -312,8 +324,9 @@ export class Game {
     this.renderer?.invalidate();
   }
   completeLevel(){
-    if(this.level===1)this.beginLevelExit();
-    else if(this.level===2){this.input.clear();this.nitro.stop();this.state='LEVEL_CLEAR';this.onChange();}
+    if(!this.debugRun&&this.level<LEVEL_NAMES.length)this.store.unlock(this.level+1);
+    if(this.level===1||this.level===4)this.beginLevelExit();
+    else if(this.level<LEVEL_NAMES.length){this.input.clear();this.nitro.stop();this.state='LEVEL_CLEAR';this.onChange();}
     else this.finish('complete');
   }
   collisionStep(start,finish,dt){
@@ -428,7 +441,7 @@ export class Game {
         this.deflect(group);
         const remaining=dt*(1-global);
         finish.s=this.player.s+this.travel(this.player,this.activeSeconds,remaining);
-        finish.d=this.player.d+this.road.branchCenter(finish.s,this.player.route)-this.road.branchCenter(this.player.s,this.player.route)+(this.weather.lateral(this.player.sidePush||this.player.spin?0:this.input.lateral,VEHICLES[this.player.rank].lateral)+this.player.push)*remaining+bounceTravel(this.player,remaining);
+        finish.d=this.player.d+this.road.branchCenter(finish.s,this.player.route)-this.road.branchCenter(this.player.s,this.player.route)+(this.steeringSpeed()+this.player.push)*remaining+bounceTravel(this.player,remaining);
         start={...this.player};cursor=global;continue;
       }
       const rank=this.player.rank;
@@ -507,17 +520,29 @@ export class Game {
       if(this.state!=='RUNNING'){this.freezeTraffic(global);return;}
       // 首次接触后用更新后的等级和尺寸重新检查余下运动。
       const remaining=dt*(1-global);finish.s=this.player.s+this.travel(this.player,this.activeSeconds,remaining);
-      finish.d=this.player.d+this.road.branchCenter(finish.s,this.player.route)-this.road.branchCenter(this.player.s,this.player.route)+(this.weather.lateral(this.player.sidePush||this.player.spin?0:this.input.lateral,VEHICLES[this.player.rank].lateral)+this.player.push)*remaining+bounceTravel(this.player,remaining);
+      finish.d=this.player.d+this.road.branchCenter(finish.s,this.player.route)-this.road.branchCenter(this.player.s,this.player.route)+(this.steeringSpeed()+this.player.push)*remaining+bounceTravel(this.player,remaining);
       start={...this.player};cursor=global;
     }
     this.player.s=finish.s;this.player.d=finish.d;advanceBounce(this.player,dt*(1-cursor));this.activeSeconds+=dt*(1-cursor);this.player.speed=this.horseSpeed(this.player,this.activeSeconds)??this.player.speed;
+  }
+  steeringSpeed(){
+    const p=this.player,input=p.sidePush||p.spin?0:this.input.lateral;
+    let speed=this.weather.lateral(input,VEHICLES[p.rank].lateral);
+    if(this.level===5&&p.speed>MOUNTAIN.advisorySpeed&&!this.whiteHorse.shielded(this.activeSeconds)){
+      const bend=this.road.localSegment(p.s%this.road.length);
+      if(bend.advisory){
+        const phase=(p.s%this.road.length-bend.start)/bend.length;
+        speed-=Math.sign(bend.angle)*Math.sin(Math.PI*phase)**2*Math.min(5,(p.speed-MOUNTAIN.advisorySpeed)*.08);
+      }
+    }
+    return speed;
   }
   step(dt){
     if(this.state!=='RUNNING')return;
     const duration=this.levelDuration,remaining=duration-this.levelSeconds;
     if(remaining<=1e-8){
       this.activeSeconds=this.levelStartedAt+duration;
-      this.completeLevel();
+      if(!this.course||this.course.advance(this))this.completeLevel();else this.finish('timeout');
       return;
     }
     dt=Math.min(dt,remaining);
@@ -529,25 +554,34 @@ export class Game {
     }
     this.input.advance(this.player.spin?0:dt);
     if(this.level===2&&this.levelSeconds+dt>=ROAD_DIFFICULTY.afterSeconds)this.road.narrowAfter(this.player.s);
-    if(this.activeSeconds+dt>=(this.level===1?FIRST_LEVEL_EVENTS.roadblocksAfterSeconds:this.level===2?SECOND_LEVEL_EVENTS.roadblocksAfterSeconds:ROADBLOCKS.afterSeconds))this.road.blockadesAfter(this.player.s);
-    this.infrastructure.advance(dt,this);
-    this.weather.advance(this);this.whiteHorse.advance(dt,this);this.police.advance(dt,this);
+    if(!this.course&&this.activeSeconds+dt>=(this.level===1?FIRST_LEVEL_EVENTS.roadblocksAfterSeconds:this.level===2?SECOND_LEVEL_EVENTS.roadblocksAfterSeconds:ROADBLOCKS.afterSeconds))this.road.blockadesAfter(this.player.s);
+    if(this.level<=2){
+      this.infrastructure.advance(dt,this);
+      this.weather.advance(this);
+    }
+    this.whiteHorse.advance(dt,this);
+    if(this.level<=2)this.police.advance(dt,this);
     const p=this.player,start={...p};
     this.renderPreviousPlayer=start;
     p.mud=Math.max(0,p.mud-dt);
     this.releaseNitro(dt);
-    const bouncing=Boolean(p.sidePush||p.spin),lateral=bouncing?0:this.input.lateral;
     if(!p.spin){
       if(this.input.down)p.speed-=35*dt;
-      else if(!this.scraping&&!(p.frozenUntil>this.activeSeconds))p.speed+=AUTO_ACCELERATION*dt;
+      else if(!this.scraping&&!(p.frozenUntil>this.activeSeconds)){
+        if(this.level===5){
+          const grade=this.road.elevation(p.s).grade;
+          const drive=this.input.nitro?AUTO_ACCELERATION:(MOUNTAIN.advisorySpeed-10-p.speed)*.28;
+          p.speed+=(drive-grade*95)*dt;
+        }else p.speed+=AUTO_ACCELERATION*dt;
+      }
     }
     const horseSpeed=this.horseSpeed(p,this.activeSeconds+dt);
     p.speed=horseSpeed??clamp(p.speed,0,Math.min(this.cap(),this.weather.speedLimit(p,this.activeSeconds+dt)));
     if(this.scraping&&horseSpeed===null)p.speed=Math.max(0,p.speed-15*dt);
-    const next={...p,s:p.s+this.travel(p,this.activeSeconds,dt),d:p.d+(this.weather.lateral(lateral,VEHICLES[p.rank].lateral)+p.push)*dt+bounceTravel(p,dt)};
+    const next={...p,s:p.s+this.travel(p,this.activeSeconds,dt),d:p.d+(this.steeringSpeed()+p.push)*dt+bounceTravel(p,dt)};
     p.push=approach(p.push,0,4.4*dt);
     next.d+=this.road.branchCenter(next.s,p.route)-this.road.branchCenter(p.s,p.route);
-    this.crossings.step(dt,p,this);
+    if(this.level<=2)this.crossings.step(dt,p,this);
     this.traffic.step(dt,p,this.activeSeconds+dt,this.weather,this.infrastructure,this);
     const startedAt=this.activeSeconds;
     this.collisionStep(start,next,dt);
@@ -571,9 +605,10 @@ export class Game {
     this.shell.advance(dt,this);
     this.narrowThirdLevel();
     if(this.state!=='RUNNING')return;
+    if(this.course?.advance(this,start)){this.completeLevel();return;}
     if(this.levelSeconds>=duration-1e-8){
       this.activeSeconds=this.levelStartedAt+duration;
-      this.completeLevel();
+      if(this.course)this.finish('timeout');else this.completeLevel();
       return;
     }
     for(const [id,s]of this.hazards.hits)if(s<p.s-20)this.hazards.hits.delete(id);

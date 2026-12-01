@@ -1,4 +1,4 @@
-import { LEVELS, ROCKETS, COINS, DINOSAURS, VEHICLES, MAX_RANK, VEHICLE_DEFENSE, UPGRADE_POINTS, NITRO, CAR_COLORS, RESCUE_LIMIT } from './config.js';
+import { LEVEL_NAMES, COURSE_THEMES, ROCKETS, COINS, DINOSAURS, VEHICLES, MAX_RANK, VEHICLE_DEFENSE, UPGRADE_POINTS, NITRO, CAR_COLORS, RESCUE_LIMIT } from './config.js';
 import { TEST_OVERRIDES } from './test-overrides.js';
 import { CAUSES } from './game.js';
 import { coinIcon } from './arsenal-icons.js';
@@ -6,12 +6,13 @@ import { mathText } from './math-display.js';
 import { mathHelp } from './quiz-help.js';
 import { modelCacheStatus } from './model-generation.js';
 const escape=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const format=v=>Math.floor(v).toLocaleString('zh-CN');
+const numberFormat=new Intl.NumberFormat('zh-CN');
+const format=v=>numberFormat.format(Math.floor(v));
 const time=s=>Math.floor(s/60)+' 分 '+Math.floor(s%60)+' 秒';
 export class UI {
   constructor(game){
     this.game=game;this.overlay=document.getElementById('overlay');this.toast=document.getElementById('toast');this.toastSeconds=0;this.resetConfirm=false;this.displayed={};
-    this.elements=Object.fromEntries(['distance','elapsed','speed','speed-fill','nitro','nitro-state','nitro-fill','nitro-reserve-fill','defense','defense-fill','rank','progress','growth-fill','rear-alert','storage-warning','hud','level-countdown','test-badge','arsenal-hud','coin-count','buy-rocket','dinosaur-defense','dinosaur-defense-value'].map(id=>[id,document.getElementById(id)]));
+    this.elements=Object.fromEntries(['distance','elapsed','speed','speed-fill','nitro','nitro-state','nitro-fill','nitro-reserve-fill','defense','defense-fill','rank','progress','growth-fill','rear-alert','storage-warning','hud','level-countdown','course-hud','test-badge','arsenal-hud','coin-count','buy-rocket','dinosaur-defense','dinosaur-defense-value'].map(id=>[id,document.getElementById(id)]));
     document.getElementById('coin-icon').innerHTML=coinIcon;
     this.elements['buy-rocket'].addEventListener('click',()=>game.weaponAction(1));
     // URL 测试参数生效时显示角标,Agent 截图可直接确认,避免把测试结果当默认行为。
@@ -32,12 +33,20 @@ export class UI {
       if(action==='quiz-help-close'){game.closeQuizHelp();this.overlay.querySelector('.quiz-help-button')?.focus({preventScroll:true});}
       if(action==='reset'){this.resetConfirm=true;this.render();}
       if(action==='cancel-reset'){this.resetConfirm=false;this.render();}
-      if(action==='confirm-reset'){game.store.reset();this.resetConfirm=false;this.render();}
+      if(action==='confirm-reset'){game.store.reset();game.restartLevel=null;this.resetConfirm=false;this.render();}
     });
     this.overlay.addEventListener('change',event=>{
+      if(game.state!=='READY')return;
       const action=event.target.dataset.action;
-      if(game.state==='READY'&&action==='child-mode'){game.setChildMode(event.target.checked);game.input.container.focus({preventScroll:true});return;}
-      if(game.state!=='READY'||!['debug','debug-second-level','debug-third-level'].includes(action))return;
+      if(action==='select-level'){
+        game.restartLevel=null;
+        game.selectedLevel=Number(event.target.value);
+        game.debugSecondLevel=false;game.debugThirdLevel=false;
+        this.render();game.input.container.focus({preventScroll:true});return;
+      }
+      if(action==='child-mode'){game.setChildMode(event.target.checked);game.input.container.focus({preventScroll:true});return;}
+      if(!['debug','debug-second-level','debug-third-level'].includes(action))return;
+      game.restartLevel=null;
       if(action==='debug')game.debugMode=event.target.checked;
       else if(action==='debug-second-level'){game.debugSecondLevel=event.target.checked;if(event.target.checked)game.debugThirdLevel=false;}
       else{game.debugThirdLevel=event.target.checked;if(event.target.checked)game.debugSecondLevel=false;}
@@ -76,18 +85,28 @@ export class UI {
     this.warning();
     if(g.state!=='RUNNING'){this.elements['rear-alert'].hidden=true;}
     this.elements['hud'].hidden=['READY','PREPARING','LEVEL_EXIT','LEVEL_CLEAR'].includes(g.state);
-    this.elements['level-countdown'].hidden=g.state!=='RUNNING'||!g.levelCountdown;
+    this.elements['level-countdown'].hidden=g.state!=='RUNNING'||Boolean(g.course)||!g.levelCountdown;
+    this.elements['course-hud'].hidden=g.state!=='RUNNING'||!g.course;
     if(this.resetConfirm){
-      this.overlay.innerHTML='<section class="card" role="dialog" aria-modal="true" aria-label="重置记录确认"><div class="eyebrow">LOCAL RECORDS</div><h2>重置本游戏记录？</h2><p class="reset-copy">将删除本游戏的本机排行榜。其他网站的记录不会受影响。</p><button class="button" data-action="confirm-reset">确认重置</button><button class="button secondary" data-action="cancel-reset">取消</button></section>';return;
+      this.overlay.innerHTML='<section class="card" role="dialog" aria-modal="true" aria-label="重置记录确认"><div class="eyebrow">LOCAL RECORDS</div><h2>重置本游戏记录？</h2><p class="reset-copy">将清空本机排行榜和已解锁的关卡。</p><button class="button" data-action="confirm-reset">确认重置</button><button class="button secondary" data-action="cancel-reset">取消</button></section>';return;
     }
     if(g.state==='READY'){
+      const selected=g.startLevel;
+      const picker='<label class="course-picker">起始关卡 <select data-action="select-level">'+LEVEL_NAMES.map((name,i)=>{
+        const locked=!g.debugMode&&i+1>g.store.data.unlockedLevel;
+        return '<option value="'+(i+1)+'"'+(locked?' disabled':'')+(i+1===selected?' selected':'')+'>'+ (i+1)+' · '+name+(locked?'（未解锁）':'')+'</option>';
+      }).join('')+'</select></label>';
       const startPrompt=g.keyboardMode.startMarkup()??'<button type="button" class="start-prompt" data-action="play">'+(mobile?'开始这一程':'按 <kbd>空格</kbd> 开始这一程')+'</button>';
       const colorButtons=CAR_COLORS.map(c=>'<button class="color-chip'+(c.id===g.carColor?' selected':'')+'" data-action="pick-color" data-color="'+c.id+'" aria-label="汽车颜色 '+c.name+'" aria-pressed="'+(c.id===g.carColor)+'" title="'+c.name+'"><i style="background:'+c.css+'"></i></button>').join('');
-      this.overlay.innerHTML='<section class="card intro-card"><div class="eyebrow">FOUR SEASONS / ENDLESS ROAD</div><div class="intro-head"><h1>四季车途</h1><div class="head-pickers"><div class="color-picker"><span>汽车颜色：</span><div class="color-mini">'+colorButtons+'</div></div></div></div><blockquote class="intro-quote">从一辆自行车开始，生存满'+time(LEVELS.firstSeconds)+'进入第二关，再坚持'+time(LEVELS.secondSeconds)+'进入第三关，最后坚持'+time(LEVELS.thirdSeconds)+'即可全部通关。</blockquote><p class="driving-help">'+(mobile?'左手摇杆左右横移，右手按住刹车或加速。<br>持续按住加速，达到车型最高速后自动喷气，极速时仍耗气。':'<kbd>← / →</kbd> 左右横移 <kbd>↑</kbd> 加速 <kbd>↓</kbd> 刹车 <kbd>空格</kbd> '+(g.keyboardMode.enabled?'暂停':'开始 / 暂停'))+'</p>'+startPrompt+'<div class="best"><span>最佳距离</span><strong>'+format(g.store.data.leaderboard[0]?.score||0)+' 米</strong></div>'+this.records()+(mobile?'<details class="intro-rules"><summary>玩法说明</summary>':'')+'<div class="rules"><div class="rule"><b>侧碰吞吃</b>侧碰低级或同级车可以吞吃升级；侧碰高级车会失控旋转。</div><div class="rule"><b>警车追击</b>警车会隔一会儿撒网捕捉，捉到后要答题，答对继续。</div><div class="rule"><b>观察车流</b>避开高级车，小心追尾；极慢油罐车一碰即爆，无敌保护可免死。</div><div class="rule"><b>天降炮击</b>看到红色预警圈及时躲开，第二关要小心大恐龙踩踏。</div></div>'+(mobile?'</details>':'')+debugOption+'</section>';
+      this.overlay.innerHTML='<section class="card intro-card"><div class="eyebrow">FOUR SEASONS / ENDLESS ROAD</div><div class="intro-head"><h1>四季车途</h1><div class="head-pickers"><div class="color-picker"><span>汽车颜色：</span><div class="color-mini">'+colorButtons+'</div></div></div></div><blockquote class="intro-quote">前三关各坚持 1 分 20 秒。后三关各有 80 秒送货、翻山或穿过检查站，驶过终点即可过关。</blockquote><p class="driving-help">'+(mobile?'左手摇杆左右横移，右手按住刹车或加速。<br>持续按住加速，达到车型最高速后自动喷气，极速时仍耗气。':'<kbd>← / →</kbd> 左右横移 <kbd>↑</kbd> 加速 <kbd>↓</kbd> 刹车 <kbd>空格</kbd> '+(g.keyboardMode.enabled?'暂停':'开始 / 暂停'))+'</p>'+picker+startPrompt+'<div class="best"><span>最佳距离</span><strong>'+format(g.store.data.leaderboard[0]?.score||0)+' 米</strong></div>'+this.records()+(mobile?'<details class="intro-rules"><summary>玩法说明</summary>':'')+'<div class="rules"><div class="rule"><b>侧碰吞吃</b>侧碰低级或同级车可以吞吃升级；侧碰高级车会失控旋转。</div><div class="rule"><b>警车追击</b>警车会隔一会儿撒网捕捉，捉到后要答题，答对继续。</div><div class="rule"><b>观察车流</b>避开高级车，小心追尾；极慢油罐车一碰即爆，无敌保护可免死。</div><div class="rule"><b>天降炮击</b>看到红色预警圈及时躲开，第二关要小心大恐龙踩踏。</div></div>'+(mobile?'</details>':'')+debugOption+'</section>';
     }else if(g.state==='PREPARING')this.overlay.innerHTML='<div class="loading-status" role="status" aria-live="polite"><span class="loading-spinner" aria-hidden="true"></span><span>正在准备这一程…</span></div>';
     else if(g.state==='LEVEL_CLEAR'&&g.level===2){
       const cards=[['火山 · 岩浆路','每十秒三连喷发，躲开前方岩浆；自行车碰到死亡，其他车降级。'],['海水 · 浮桥','每十秒海啸横扫，扣除 60% 满防御并失控旋转；自行车碰到死亡。'],['冰山 · 冰块路','崩塌覆盖区连续横移超过 0.8 秒会打滑旋转；撞上车道冰山直接死亡。']];
-      this.overlay.innerHTML='<section class="card level-guide" role="dialog" aria-modal="true" aria-label="第二关通关"><div class="eyebrow">LEVEL COMPLETE / NEXT LEVEL</div><h2>恭喜！通过第二关。</h2><div class="level-guide-grid">'+cards.map(([title,copy])=>'<article><h3>'+title+'</h3><p>'+copy+'</p></article>').join('')+'</div><p class="level-guide-hint">第三关从零开始 · 六分钟通关 · 三分钟后四车道<br>火山 → 海水 → 冰山，每分钟轮换 · 空格进入第三关</p><button class="button" data-action="play">进入第三关</button></section>';
+      this.overlay.innerHTML='<section class="card level-guide" role="dialog" aria-modal="true" aria-label="第二关通关"><div class="eyebrow">LEVEL COMPLETE / NEXT LEVEL</div><h2>恭喜！通过第二关。</h2><div class="level-guide-grid">'+cards.map(([title,copy])=>'<article><h3>'+title+'</h3><p>'+copy+'</p></article>').join('')+'</div><p class="level-guide-hint">第三关生存 80 秒 · 27 秒进入海水，54 秒进入冰山并收至四车道<br>火山 → 海水 → 冰山 · 空格进入第三关</p><button class="button" data-action="play">进入第三关</button></section>';
+    }
+    else if(g.state==='LEVEL_CLEAR'&&g.level>=3){
+      const next=g.level+1,name=LEVEL_NAMES[next-1];
+      this.overlay.innerHTML='<section class="card level-guide" role="dialog" aria-modal="true"><h2>'+LEVEL_NAMES[g.level-1]+'已通关</h2><h3>第 '+next+' 关 · '+name+'</h3><p>限时 80 秒。'+COURSE_THEMES[next].brief+'</p><button class="button" data-action="play">进入'+name+'</button></section>';
     }
     else if(g.state==='LEVEL_CLEAR'){
       const images=g.renderer?.guideImages()??[],cards=[['大型恐龙踩踏','恐龙左右跳跃踩向你，及时横移躲开。'],['装甲坦克','装甲坦克不能碰，请绕开行驶。'],['金币与火箭炮','小金币 '+COINS.smallValue+'、大金币 '+COINS.largeValue+'；按 1 消耗 '+ROCKETS.normalCost+' 金币清理自身及左右相邻车道，射程 '+ROCKETS.range+' 米。']];
@@ -114,13 +133,22 @@ export class UI {
     else if(g.state==='RESULT'){
       const r=g.result,total=r.eatenByType.reduce((a,b)=>a+b,0),completed=r.endReason==='complete';
       const solution=r.failedQuiz?'<div class="quiz-solution"><span>本题正确答案</span><p>'+mathText(r.failedQuiz)+'</p></div>':'';
-      this.overlay.innerHTML='<section class="card" role="dialog" aria-modal="true" aria-label="'+(completed?'全部通关':'本局结算')+'"><div class="eyebrow">JOURNEY COMPLETE</div><h2>'+ (completed?'恭喜！全部通关。':r.endReason==='quit'?'本局已结束':'旅程到这里')+'</h2><div class="result-score">'+format(r.score)+'<small>米 / 分</small></div><p class="'+(completed?'':'fatal-mark')+'">'+(completed?'第三关已完成，本次旅程圆满结束。':r.endReason==='quit'?'主动结束':CAUSES[r.deathCause]||'车辆损毁')+'</p>'+solution+'<div class="result-grid"><div><span>最高车型</span><strong>'+VEHICLES[r.highestRank].name+'</strong></div><div><span>吞吃车辆</span><strong>'+total+' 辆</strong></div><div><span>行驶时间</span><strong>'+time(r.activeSeconds)+'</strong></div><div><span>'+(g.level===3?'起始环境':'起始季节')+'</span><strong>'+r.startSeason+'</strong></div></div>'+(g.keyboardMode.startMarkup()??'<button class="button" data-action="play">'+(mobile?'再来一局':'按空格 / 点击开始新一局')+'</button>')+'<button class="button secondary" data-action="back">返回首页</button>'+this.records()+'</section>';
+      this.overlay.innerHTML='<section class="card" role="dialog" aria-modal="true" aria-label="'+(completed?'全部通关':'本局结算')+'"><div class="eyebrow">JOURNEY COMPLETE</div><h2>'+ (completed?'恭喜！全部通关。':r.endReason==='quit'?'本局已结束':'旅程到这里')+'</h2><div class="result-score">'+format(r.score)+'<small>米 / 分</small></div><p class="'+(completed?'':'fatal-mark')+'">'+(completed?'三座检查站全部点亮，你已抵达灯塔。':r.endReason==='timeout'?'时间到，未在限时内抵达终点':r.endReason==='quit'?'主动结束':CAUSES[r.deathCause]||'车辆损毁')+'</p>'+solution+'<div class="result-grid"><div><span>最高车型</span><strong>'+VEHICLES[r.highestRank].name+'</strong></div><div><span>吞吃车辆</span><strong>'+total+' 辆</strong></div><div><span>行驶时间</span><strong>'+time(r.activeSeconds)+'</strong></div><div><span>'+(g.level>=3?'关卡环境':'起始季节')+'</span><strong>'+r.startSeason+'</strong></div></div>'+(g.keyboardMode.startMarkup()??'<button class="button" data-action="play">'+(g.course?'重玩本关':mobile?'再来一局':'按空格 / 点击开始新一局')+'</button>')+'<button class="button secondary" data-action="back">返回首页</button>'+this.records()+'</section>';
     }else this.overlay.replaceChildren();
   }
   update(dt){
     const g=this.game,countdown=g.levelCountdown;
-    this.elements['level-countdown'].hidden=g.state!=='RUNNING'||!countdown;
+    this.elements['level-countdown'].hidden=g.state!=='RUNNING'||Boolean(g.course)||!countdown;
     if(this.displayed.countdown!==countdown){this.elements['level-countdown'].textContent='即将过关 · '+countdown+' 秒';this.displayed.countdown=countdown;}
+    if(g.state==='RUNNING'&&g.course){
+      const remaining=Math.max(0,Math.ceil((g.course.finish-g.player.s)/10)*10);
+      const seconds=Math.max(0,Math.ceil(g.levelDuration-g.levelSeconds));
+      const shown=this.displayed,route=g.player.route;
+      if(shown.course!==g.course||shown.remaining!==remaining||shown.seconds!==seconds||shown.route!==route||shown.checked!==g.course.checked||shown.loaded!==g.course.loaded){
+        this.elements['course-hud'].textContent=LEVEL_NAMES[g.level-1]+' · 剩 '+seconds+' 秒 · 终点 '+format(remaining)+' 米｜'+g.course.instruction(g);
+        shown.course=g.course;shown.remaining=remaining;shown.seconds=seconds;shown.route=route;shown.checked=g.course.checked;shown.loaded=g.course.loaded;
+      }
+    }
     if(g.state==='QUIZ'&&this.quizTimer){
       const seconds=Math.ceil(g.quizRemaining());
       if(this.quizSeconds!==seconds){

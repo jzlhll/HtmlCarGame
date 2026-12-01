@@ -16,14 +16,23 @@ VEHICLES.push({...VEHICLES[5],name:'装甲坦克',min:60,max:80,color:0xb29a66})
 // 写实外观只影响显示；共享小纹理和有限细分控制开局与显存开销。
 export const MODEL_APPEARANCE={profile:false,textureSize:256,environmentWidth:256,paintRoughness:.24,paintMetalness:.48,environmentIntensity:.8,exposure:.96,volcanoSegments:128,volcanoRings:52,waveAcross:72,waveAlong:64,volcanoRadius:22,volcanoHeight:13,volcanoRoadOffset:32,volcanoLavaFraction:.205,volcanoLavaRadius:.06};
 export const SECOND_LEVEL_SCENE={road:'#858c90',grainDark:'rgba(53,62,66,.16)',grainLight:'rgba(214,219,218,.25)',tracks:'rgba(224,229,226,.12)',shoulder:0xa7aaa4,ground:0xaaa18b,water:0x438d8f,sky:0xcbd3d4,rock:0x958d7d,trunk:0x79694d,sun:0xf1f5ff};
-export const LEVELS={firstSeconds:135,secondSeconds:195,thirdSeconds:360,countdownSeconds:5,exitSeconds:3,exitSpeed:100,weatherChance:.8,branchWeatherChance:1};
-// 第一关白马每 45 秒投放、最多两次；车流强化保留独立的 145 秒目标。
-export const FIRST_LEVEL_EVENTS={endSeconds:145,horseCount:2,horseIntervalSeconds:45,roadblocksAfterSeconds:120};
+export const LEVELS={firstSeconds:80,secondSeconds:80,thirdSeconds:80,missionSeconds:80,countdownSeconds:5,exitSeconds:3,exitSpeed:100,weatherChance:.8,branchWeatherChance:1};
+export const LEVEL_NAMES=['四季公路','恐龙荒原','灾害公路','港口货运线','山城盘山道','夜间灯塔拉力'];
+export const PORT={finish:1900,loadingGate:85,forks:[260,850,1420],forkSpan:300,separation:48,workLength:45};
+export const MOUNTAIN={finish:1500,block:750,rise:30,advisorySpeed:95,warningDistance:140};
+export const LIGHTHOUSE={finish:1700,stations:[320,810,1320],offsets:[5.4,-5.4,0],gateWidth:7.2,retryDistance:150};
+export const COURSE_THEMES={
+  4:{ground:0x727d80,sky:0xb2d8de,sun:0xffe3b2,brief:'穿过装货门，左行绕仓库，右行走装卸区近路。把货箱送到码头货轮。'},
+  5:{ground:0x678065,sky:0xb6c7cb,sun:0xffe2b5,brief:'沿山路翻过两道山脊。上坡前留好氮气，连续弯前松开加速或刹车。'},
+  6:{ground:0x203b49,sky:0x12243f,sun:0x9bb7e3,brief:'依次穿过三座亮灯检查门，再驶到灯塔。错过的检查门会在前方重新亮起。'},
+};
+// 第一关先体验吞吃和白马，再进入警车和炮击阶段。
+export const FIRST_LEVEL_EVENTS={endSeconds:120,horseCount:1,horseIntervalSeconds:20,roadblocksAfterSeconds:43};
 // 第二关保留逐档增长曲线，仅将到达车流上限和车距下限的时间各缩短二十秒。
-export const SECOND_LEVEL_EVENTS={trafficCompressionSeconds:20,roadblocksAfterSeconds:130};
+export const SECOND_LEVEL_EVENTS={trafficCompressionSeconds:20,roadblocksAfterSeconds:60};
 // 第三关按有效时间循环，灾害尺寸和伤害不随调试节奏改变。
 export const DISASTERS={
-  environmentSeconds:60,narrowSeconds:180,
+  environmentSeconds:27,narrowSeconds:54,
   volcanoInterval:10,burstInterval:2,burstCount:3,lavaAheadMin:20,lavaAheadMax:30,lavaSize:5,lavaFallSeconds:.3,lavaKeepSeconds:6,
   roadsideAheadMin:60,roadsideAheadMax:90,roadsideKeepSeconds:20,iceSideAheadMin:170,iceSideAheadMax:210,
   waveInterval:10,waveSpeed:100/3.6,waveAhead:18,waveLength:18,waveWidth:16,waveHeight:7.8,defenseFraction:.6,waterSpinSeconds:1.5,wetSeconds:3,
@@ -47,10 +56,10 @@ export const ARMORED_TANK={truckChance:.025,tankChance:.075,heightMultiplier:2,b
 export const COINS={smallValue:3,largeValue:6,smallSize:1.68,largeSize:2.66,largeChance:.3,firstSeconds:2,intervalMin:2.5,intervalMax:4.5,chance:.8,aheadMin:50,aheadMax:90,batchMin:3,batchMax:5,capacity:40,recycleBehind:30};
 export const ROCKETS={normalCost:25,normalSideLanes:1,range:100,normalDinosaurDamage:1/3,flightSeconds:.78125,capacity:6,modelLength:4.8,modelWidth:.9,launchHeight:1.2};
 export const DINOSAURS={
-  smallFirstMin:15,smallFirstMax:30,smallIntervalMin:25,smallIntervalMax:40,smallChance:.4,smallCountMin:3,smallCountMax:6,
+  smallFirstMin:9,smallFirstMax:14,smallIntervalMin:24,smallIntervalMax:32,smallChance:.75,smallCountMin:3,smallCountMax:6,
   cowSpeedMin:1.6,cowSpeedMax:2.2,crossingSpeedMultiplier:2,smallLength:4.8,smallWidth:1.6,smallHeight:2.4,smallSpacing:5.6,smallRowSpacing:2.6,smallAheadMin:60,smallLeadSeconds:3,
-  chaseAfterSeconds:120,chaseFirstMin:4,chaseFirstMax:8,chaseIntervalMin:20,chaseIntervalMax:35,chaseChance:.7,
-  chaseAheadMin:12,chaseAheadMax:18,durationMin:12,durationMax:18,
+  chaseAfterSeconds:43,chaseFirstMin:4,chaseFirstMax:7,chaseIntervalMin:32,chaseIntervalMax:40,chaseChance:1,
+  chaseAheadMin:12,chaseAheadMax:18,durationMin:9,durationMax:12,
   chaserLength:22,chaserWidth:5.8,chaserHeight:10,footSpread:1.8,footBack:4,footAhead:8,jumpHeight:3,jumpTilt:.12,exitFadeSeconds:1,
   defense:100,firstJumpSeconds:1.2,stepDistanceMin:36,stepDistanceMax:48,stepSecondsMin:2.4,footWidth:1.35,footLength:2.25,footWarning:1.2,footDanger:.2,footAimChance:.4,footCapacity:12,baseRingRadius:3.2, // 仅在实际接地时判定踩踏；底圈跟随身体，不保留脚印或绘制预警。
   bridgeLeadSeconds:2.5,bridgeSpeed:12,bridgeCount:4,bridgeSpacing:5,bridgeScale:.8,sceneryCapacity:32,grazerScale:2.4,diplodocusScale:3.2,lakeOffset:35,waterBankOffset:9,waterRoadOffset:32,
@@ -159,7 +168,7 @@ export const TRAFFIC_SPAWN_BEHIND={min:120,max:200,retainDistance:260,intervalSe
 export const REAR_WARNING={minDistance:45,seconds:6,minClosingSpeed:.5};
 export const TRAFFIC_DENSITY={
   scale:2,capacity:88,maxCapacity:160,
-  growthSeconds:15,capacityPerStep:3, // 第三关每 15 秒增加 3 辆；第一关在 145 秒内走完全部档位，第二关将总增长时间缩短二十秒。
+  growthSeconds:15,capacityPerStep:3, // 第三关每 15 秒增加 3 辆；第一关在 120 秒内走完全部档位，第二关将总增长时间缩短二十秒。
   gapReductionPerStep:.02,minGapScale:.65, // 每档缩短初始系统车距的 2%，最低保留 65%；不缩短玩家生成安全距离。
 };
 // 生成时固定 0 或 1 的随机变道开关；启用车辆每隔 6–10 秒按 30%–55% 概率尝试。
@@ -187,14 +196,14 @@ export const ROAD_CURVES={extraPairChance:.75,minAngle:12,maxAngle:22,minLength:
 // 树木共用几何与实例批次，高度、冠幅及松树比例只在静态布局刷新时抽取。
 export const TREE_SCENERY={capacity:150,coniferChance:.3,minHeight:4.8,maxHeight:7.2,minRadius:1.3,maxRadius:1.9};
 export const ROAD_DIFFICULTY={
-  afterSeconds:120,warningDistance:60,taperLength:400, // 按第二关自身有效运行时间启用永久收窄。
+  afterSeconds:32,warningDistance:60,taperLength:240, // 按第二关自身有效运行时间启用永久收窄。
   // 玩家越过永久收窄过渡段后，提高车流随机变道与危险车强度。
   fourLane:{laneChangeChanceIncrease:.25,laneChangeIntervalMin:4,laneChangeIntervalMax:7,dangerousChance:.25},
 };
 // 施工只关闭一个车道，区间长度为米；与永久收窄保持独立。
 export const ROADWORKS={first:380,interval:400,chance:.5,minLength:30,maxLength:100,warningDistance:240,barrierWidth:3.4};
 // 独立 X 路障不铺施工路面；后期只启用玩家前方有足够反应距离的候选点。
-export const ROADBLOCKS={afterSeconds:150,first:300,interval:360,chance:.4,warningDistance:240,width:3.4,depth:.55,height:2.8};
+export const ROADBLOCKS={afterSeconds:42,first:300,interval:360,chance:.4,warningDistance:240,width:3.4,depth:.55,height:2.8};
 // 减速倍率仅用于泥巴和河道谷底；建筑道路间距为加长分叉预留平地区间。
 // 高架与低沉地形随机:高度/深度与坡长独立抽取,长坡高而平缓(顶峰较远),短坡高而陡(很快到顶);
 // 最小坡长按 maxGrade 反推(|高度|×1.5÷最大坡度,smooth 曲线峰值坡度为高度×1.5÷坡长),坡度不会越界。
@@ -245,20 +254,20 @@ export const AUDIO={
   shell:{whistleHz:1300,whistleDropHz:320,gain:.3,boomGain:.6},
 };
 export const SEASONS = ['春','夏','秋','冬'];
-export const SEASON_CYCLE={seconds:45,transitionSeconds:10};
+export const SEASON_CYCLE={seconds:20,transitionSeconds:4};
 // 非分叉路段天气按 intervalMin~intervalMax 秒随机检查，以 chance 概率触发，首次检查在 firstMin~firstMax 秒；分叉路段使用 ROAD_FORKS 的天气字段。
 // 手机保持原有雨量，电脑端增加雨丝密度以加强宽屏遮挡；粒子缓冲按最大雨量复用。
-export const WEATHER={chance:.4,duration:9,windDuration:6,windSpeed:.5,freezeSeconds:3,fogNear:10,fogFar:50,intervalMin:31,intervalMax:45,firstMin:12,firstMax:25,rainCount:560,desktopRainMultiplier:3};
-// 白马第一关在 45、90 秒各投放一次，其他关卡每分钟投放；保护总长 10 秒包含末尾 2 秒闪烁，回落另计。
+export const WEATHER={chance:.4,duration:9,windDuration:6,windSpeed:.5,freezeSeconds:3,fogNear:10,fogFar:50,intervalMin:31,intervalMax:45,firstMin:8,firstMax:14,rainCount:560,desktopRainMultiplier:3};
+// 保护总长 10 秒包含末尾 2 秒闪烁，回落另计。
 export const WHITE_HORSE={
-  intervalSeconds:60,speed:60,minAhead:20,maxAhead:35,
+  intervalSeconds:42,speed:60,minAhead:20,maxAhead:35,
   visibleSeconds:6,blinkSeconds:2,length:3.8,width:1.3,
   rampSeconds:1,shieldSeconds:10,shieldBlinkSeconds:2,recoverySeconds:2,speedMultiplier:2,
 };
 // 警车追击:按各关固定周期投放无敌警车,速度自由——只按前方距离窗口调节车速并极速避让车流。
 // 追击期间每三秒在玩家当前路线、车道前方按两秒车程且至少四十米生成捕捞网，接触后进入答题。
 export const POLICE={
-  intervalSeconds:75,secondLevelIntervalSeconds:55, // 第二关每 55 秒，其他关卡每 75 秒；撤离后仍对齐下一周期。
+  intervalSeconds:36,secondLevelIntervalSeconds:22,
   spawnAheadMin:35,spawnAheadMax:55, // 生成在玩家前方 35~55 米。
   keepMin:15,keepMax:42, // 警车与玩家保持的前方距离窗口(米),保证始终在屏幕内且不太远。
   keepGain:.9, // 窗口内距离保持的力度:每偏差 1 米修正 0.9 km/h,使间距收敛到窗口中点。
@@ -275,7 +284,7 @@ export const POLICE={
   quizMathSeconds:45,quizChineseSeconds:30,quizEnglishSeconds:45, // 题目显示后按真实时间倒计时，超时结束本局。
   quizChineseExtraChance:.1, // 语文题中课外诗词的比例，错误选项仍来自二至五年级课内题库。
   catchSeconds:1.5, // 被抓动画时长:玩家缩小并被拉向警车。
-  firstLevelMaxChaseSeconds:25,maxChaseSeconds:35,thirdLevelMaxChaseSeconds:45, // 第一关 25 秒、第二关 35 秒、第三关 45 秒。
+  firstLevelMaxChaseSeconds:10,maxChaseSeconds:9,thirdLevelMaxChaseSeconds:9,
 };
 // 两个乘数去掉小数点后都超过个位时，均不得超过 19。
 export const MATH_QUIZ={maxTwoDigitFactor:19};
@@ -287,12 +296,12 @@ export const LANE_WIDTH = 3.6;
 // 玩家被直接命中即死亡;坦克只损失 tankDamageFraction 满防御、卡车损失 truckDamageFraction(取整后经统一防御流程)。
 export const SHELL={
   chance:.4,
-  startSeconds:100,
+  startSeconds:54,
   intervalMin:10,intervalMax:22,
-  frequencyAfterSeconds:125,lateIntervalMin:5,lateIntervalMax:10, // 第一关满 2 分 5 秒后加密炮击。
+  frequencyAfterSeconds:66,lateIntervalMin:7,lateIntervalMax:11,
   fallSeconds:2.5,
   areaSize:6, // 基础爆炸区域边长(米),由 7.5 缩小 25% 取整。
-  sizeGrowthSeconds:22.5,sizeGrowthFactor:1.2, // 122.5、145 秒扩大范围并各投放一枚炮弹。
+  sizeGrowthSeconds:16,sizeGrowthFactor:1.2, // 第 70 秒扩大范围并投放一枚。
   targetAheadMin:0,targetAheadMax:45,
   targetJitter:7,
   tankDamageFraction:1/3,truckDamageFraction:1/2,

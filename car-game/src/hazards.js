@@ -36,8 +36,9 @@ export function surfaceContact(start,finish,hazard,road){
 
 // 稀疏路面障碍随道路计划循环，接触记录只保留玩家附近的部分。
 export class RoadHazards {
-  constructor(road){
+  constructor(road,enabled=true){
     this.road=road;this.plan=[];this.hits=new Map();this.lapCache=new Map();
+    if(!enabled)return;
     const rng=random(road.seed^0x71b37e);
     for(let slot=260;slot<road.length-180;slot+=100){
       const chance=rng(),s=slot+rng()*35;
@@ -46,10 +47,10 @@ export class RoadHazards {
       const lane=Math.floor(rng()*lanes),direction=rng()<.5?-1:1;
       this.plan.push({s,d:laneD(lane,direction),kind:'mud',dimensions:{width:2.8,length:4}});
     }
-    this.orderedPlan=this.plan.map((hazard,index)=>({hazard,index})).sort((a,b)=>a.hazard.s-b.hazard.s);
   }
   range(from,to,result=[]){
     result.length=0;
+    if(!this.plan.length)return result;
     const length=this.road.length;
     for(let lap=Math.floor(Math.max(0,from)/length);lap<=Math.floor(Math.max(0,to)/length);lap++){
       let records=this.lapCache.get(lap);
@@ -57,14 +58,12 @@ export class RoadHazards {
         if(this.lapCache.size>=ROAD_CACHE.maxLaps)this.lapCache.delete(this.lapCache.keys().next().value);
         records=[];this.lapCache.set(lap,records);
       }
-      let low=0,high=this.orderedPlan.length;
+      // 每个 100 米区间仅在前 35 米布置一处泥坑，计划本身已按里程排序。
+      let low=0,high=this.plan.length;
       const offset=lap*length;
-      while(low<high){const middle=(low+high)>>>1;if(this.orderedPlan[middle].hazard.s<from-offset)low=middle+1;else high=middle;}
-      const selected=[];
-      for(let n=low;n<this.orderedPlan.length&&this.orderedPlan[n].hazard.s<=to-offset;n++)selected.push(this.orderedPlan[n]);
-      // 同刻接触仍按原计划顺序结算，索引只收窄候选范围。
-      selected.sort((a,b)=>a.index-b.index);
-      for(const {hazard,index:i}of selected){
+      while(low<high){const middle=(low+high)>>>1;if(this.plan[middle].s<from-offset)low=middle+1;else high=middle;}
+      for(let i=low;i<this.plan.length&&this.plan[i].s<=to-offset;i++){
+        const hazard=this.plan[i];
         const s=offset+hazard.s;
         let record=records[i];
         if(!record){

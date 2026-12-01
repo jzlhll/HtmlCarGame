@@ -323,7 +323,15 @@ export class Traffic {
       let plan=this.branchPlans.get(fork.id);
       if(!plan){
         plan={nextAt:activeSeconds+4+rng()*4,pending:[]};this.branchPlans.set(fork.id,plan);
-        for(let s=fork.start+60;s<fork.end-40;s+=55+rng()*40)plan.pending.push(s);
+        if(this.level===4){
+          // 装卸区留出内侧车道，外侧慢车队在两条路线分开后出现。
+          plan.queueAt=fork.start+fork.span*.42;
+        }else for(let s=fork.start+60;s<fork.end-40;s+=55+rng()*40)plan.pending.push(s);
+      }
+      if(plan.queueAt!=null&&plan.queueAt<=player.s+350){
+        const rank=Math.max(1,player.rank-1),gap=VEHICLES[rank].length+4;
+        for(let i=0;i<4;i++)this.spawnBranch(player,fork,plan.queueAt+i*gap,{id:fork.id,rank,desired:18/3.6,gap:4});
+        plan.queueAt=null;
       }
       let pending=0;
       for(const s of plan.pending){if(s>player.s+460)plan.pending[pending++]=s;else this.spawnBranch(player,fork,s);}
@@ -331,16 +339,16 @@ export class Traffic {
       if(activeSeconds>=plan.nextAt){plan.nextAt=activeSeconds+5+rng()*6;this.spawnBranch(player,fork,rng()<.65?fork.start+20:fork.end-20);}
     }
   }
-  spawnBranch(player,fork,s){
+  spawnBranch(player,fork,s,convoy=null){
     if(s<player.s-160||s>player.s+460||this.cars.length>=this.capacity)return;
-    const rng=this.branchRng,direction=s>fork.end-30?-1:rng()<.7?1:-1,route=fork.id,lane=Math.floor(rng()*this.road.available(s,route));
-    const d=this.road.branchCenter(s,route)+laneD(lane,direction),rank=this.rank(player.rank,direction,player.s,s>player.s),v=VEHICLES[rank];
+    const rng=this.branchRng,direction=convoy?1:s>fork.end-30?-1:rng()<.7?1:-1,route=fork.id,lane=convoy?1:Math.floor(rng()*this.road.available(s,route));
+    const d=this.road.branchCenter(s,route)+laneD(lane,direction),rank=convoy?.rank??this.rank(player.rank,direction,player.s,s>player.s),v=VEHICLES[rank];
     const cruise=v.min+rng()*(v.max-v.min),colors=TRAFFIC_COLORS[rank];
-    const speed=(direction<0?Math.round(cruise*ONCOMING_SPEED_SCALE):cruise)/3.6;
+    const speed=convoy?.desired??(direction<0?Math.round(cruise*ONCOMING_SPEED_SCALE):cruise)/3.6;
     const safeDistance=Math.max(120,Math.abs(speed*direction-player.speed/3.6)*TRAFFIC_SPAWN_AHEAD.safetySeconds+v.length+VEHICLES[player.rank].length);
     if(Math.abs(player.s-s)<safeDistance)return;
-    if(this.cars.some(car=>Math.abs(car.s-s)<40&&((car.route??null)===route?Math.abs(car.d-d)<2.4:this.road.junction(s,fork.side))))return;
-    const car={id:this.nextId++,s,d,route,rank,lane,direction,speed,desired:speed,color:colors[Math.floor(rng()*colors.length)],merge:null,convoy:null,sidePush:0,sidePushTime:0};this.configureDriving(car);this.cars.push(car);
+    if(this.cars.some(car=>(!convoy||car.convoy?.id!==convoy.id)&&Math.abs(car.s-s)<40&&((car.route??null)===route?Math.abs(car.d-d)<2.4:this.road.junction(s,fork.side))))return;
+    const car={id:this.nextId++,s,d,route,rank,lane,direction,speed,desired:speed,color:colors[Math.floor(rng()*colors.length)],merge:null,convoy,sidePush:0,sidePushTime:0};this.configureDriving(car);if(convoy){car.dangerous=false;car.laneChangeChance=0;}this.cars.push(car);
   }
   stepMain(dt,player,activeSeconds=this.elapsedSeconds+dt,weather=null,infrastructure=null,game=null){
     this.elapsedSeconds=activeSeconds;this.level=game?.level??1;
@@ -355,7 +363,7 @@ export class Traffic {
       }
     }
     const density=TRAFFIC_DENSITY,elapsed=Math.max(0,activeSeconds);
-    // 第一关在 145 秒到达上限；第二关只缩短总增长时间，保留档数及每档幅度。
+    // 第一关在 120 秒到达上限；第二关只缩短总增长时间，保留档数及每档幅度。
     const capacitySteps=Math.ceil((density.maxCapacity-density.capacity)/density.capacityPerStep),gapSteps=Math.ceil((1-density.minGapScale)/density.gapReductionPerStep);
     const compression=this.level===2?SECOND_LEVEL_EVENTS.trafficCompressionSeconds:0;
     const capacitySeconds=Math.max(density.growthSeconds,capacitySteps*density.growthSeconds-compression),gapSeconds=Math.max(density.growthSeconds,gapSteps*density.growthSeconds-compression);
@@ -368,7 +376,7 @@ export class Traffic {
     this.queueTimer-=dt;
     if(this.queueTimer<=0){
       this.queueTimer=lerp(SLOW_TRAFFIC.intervalMin,SLOW_TRAFFIC.intervalMax,this.queueRng());
-      if(this.queueRng()<SLOW_TRAFFIC.chance)this.spawnCongestion(player);
+      if(this.level<=2&&this.queueRng()<SLOW_TRAFFIC.chance)this.spawnCongestion(player);
     }
     this.timer+=dt;
     if(this.timer>Math.max(.5,.8-Math.floor(player.s/2000)*.035)/TRAFFIC_DENSITY.scale){
@@ -382,7 +390,7 @@ export class Traffic {
       this.rearTimer=0;
       this.replenish(player,1,-TRAFFIC_SPAWN_BEHIND.max,-TRAFFIC_SPAWN_BEHIND.min);
     }
-    this.stepBranch(dt,player,activeSeconds,weather);
+    if(this.road.forks.length)this.stepBranch(dt,player,activeSeconds,weather);
     this.prepareObstacles(player,game,infrastructure);
     const settings=TRAFFIC_DRIVING;
     for(const car of this.cars){

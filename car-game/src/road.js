@@ -1,9 +1,62 @@
-import { ROAD_CACHE, ROAD_CURVES, ROADWORKS, ROADBLOCKS, ROAD_INFRASTRUCTURE, ROAD_FORKS, ROAD_DIFFICULTY, LANE_WIDTH, laneD, random, lerp, smooth, clamp } from './config.js';
+import { mountainElevation, planCourse } from './courses.js';
+import { PORT, ROAD_CACHE, ROAD_CURVES, ROADWORKS, ROADBLOCKS, ROAD_INFRASTRUCTURE, ROAD_FORKS, ROAD_DIFFICULTY, LANE_WIDTH, laneD, random, lerp, smooth, clamp } from './config.js';
+
+function planSurvivalSegments(add,rng){
+  add('straight',240,{lanes:3});
+  const bendPair=lanes=>{
+    const settings=ROAD_CURVES;
+    const angle=lerp(settings.minAngle,settings.maxAngle,rng())*Math.PI/180,length=settings.minLength+Math.floor(rng()*((settings.maxLength-settings.minLength)/settings.lengthStep+1))*settings.lengthStep,sign=rng()<.5?1:-1;
+    add('curve',length,{lanes,angle:angle*sign});
+    if(rng()<settings.straightChance)add('straight',settings.straightLength,{lanes});
+    add('curve',length,{lanes,angle:-angle*sign});
+  };
+  for (let cycle=0;cycle<3;cycle++) {
+    bendPair(3);
+    add('straight',160+Math.floor(rng()*4)*20,{lanes:3});
+    const termination=cycle===1||(cycle===2&&rng()<.5);
+    add(termination?'wall':'taper',termination?300:400,{from:3,to:2,lanes:3});
+    add('straight',160,{lanes:2});
+    bendPair(2);
+    add('straight',160,{lanes:2});
+    add('open',400,{from:2,to:3,lanes:2});
+    add('straight',100,{lanes:3});
+    bendPair(3);
+    if(rng()<ROAD_CURVES.extraPairChance)bendPair(3);
+    else add('straight',100+Math.floor(rng()*5)*20,{lanes:3});
+  }
+  add('straight',240,{lanes:3});
+}
+
+function planStructures(seed,roadLength){
+  const structures=[];
+  const structureRng=random(seed^0x163fdab9);
+  for(let start=300,index=0;start<roadLength-500;index++){
+    const kind=index===0?'viaduct':index===1?'dip':structureRng()<.55?'viaduct':'dip';
+    const flat=kind==='viaduct'?80:ROAD_INFRASTRUCTURE.dipLength;
+    // 高度与坡长独立随机:可能抽出更高更缓的长坡(顶峰较远),也可能抽出更高且很快到顶的短坡;
+    // 最小坡长按最大坡度反推,保证 smooth 坡道的峰值坡度不越界。
+    const magnitude=kind==='viaduct'
+      ?ROAD_INFRASTRUCTURE.viaductHeightMin+structureRng()*(ROAD_INFRASTRUCTURE.viaductHeightMax-ROAD_INFRASTRUCTURE.viaductHeightMin)
+      :ROAD_INFRASTRUCTURE.dipDepthMin+structureRng()*(ROAD_INFRASTRUCTURE.dipDepthMax-ROAD_INFRASTRUCTURE.dipDepthMin);
+    const height=kind==='viaduct'?magnitude:-magnitude;
+    const rampBase=kind==='viaduct'
+      ?ROAD_INFRASTRUCTURE.viaductRampMin+structureRng()*(ROAD_INFRASTRUCTURE.viaductRampMax-ROAD_INFRASTRUCTURE.viaductRampMin)
+      :ROAD_INFRASTRUCTURE.dipRampMin+structureRng()*(ROAD_INFRASTRUCTURE.dipRampMax-ROAD_INFRASTRUCTURE.dipRampMin);
+    const ramp=Math.max(Math.ceil(Math.abs(height)*1.5/ROAD_INFRASTRUCTURE.maxGrade/5)*5,Math.round(rampBase/5)*5);
+    const length=ramp*2+flat;
+    const choice=structureRng()<.55?'rail':'river',feature=kind==='dip'&&choice==='rail'?'valley':choice;
+    structures.push({start,end:start+length,length,ramp,flat,height,kind,feature,
+      center:start+length/2,flatStart:start+ramp,flatEnd:start+ramp+flat});
+    // 建筑道路之间留出足够长的平地区间，容纳加长后的分叉及两端缓冲。
+    start+=length+ROAD_INFRASTRUCTURE.gapMin+Math.floor(structureRng()*((ROAD_INFRASTRUCTURE.gapMax-ROAD_INFRASTRUCTURE.gapMin)/20+1))*20;
+  }
+  return structures;
+}
 
 // 有限种子计划重复使用，逻辑距离持续增长；每轮平移连接上一轮终点。
 export class Road {
-  constructor(seed,{flat=false}={}) {
-    this.flat=flat;
+  constructor(seed,{flat=false,courseLevel=0}={}) {
+    this.flat=flat;this.courseLevel=courseLevel;
     this.seed = seed;this.narrowStart=Infinity;this.narrowEnd=Infinity;this.blockadeStart=Infinity;this.revision=0;this.lapCache=new Map();this.routeCache=new Map();
     const rng = random(seed);
     this.segments = [];
@@ -12,54 +65,11 @@ export class Road {
       this.segments.push({kind,start:s,end:s+length,length,scene:Math.floor(rng()*3),...options});
       s += length;
     };
-    add('straight',240,{lanes:3});
-    const bendPair=lanes=>{
-      const settings=ROAD_CURVES;
-      const angle=lerp(settings.minAngle,settings.maxAngle,rng())*Math.PI/180,length=settings.minLength+Math.floor(rng()*((settings.maxLength-settings.minLength)/settings.lengthStep+1))*settings.lengthStep,sign=rng()<.5?1:-1;
-      add('curve',length,{lanes,angle:angle*sign});
-      if(rng()<settings.straightChance)add('straight',settings.straightLength,{lanes});
-      add('curve',length,{lanes,angle:-angle*sign});
-    };
-    for (let cycle=0;cycle<3;cycle++) {
-      bendPair(3);
-      add('straight',160+Math.floor(rng()*4)*20,{lanes:3});
-      const termination=cycle===1||(cycle===2&&rng()<.5);
-      add(termination?'wall':'taper',termination?300:400,{from:3,to:2,lanes:3});
-      add('straight',160,{lanes:2});
-      bendPair(2);
-      add('straight',160,{lanes:2});
-      add('open',400,{from:2,to:3,lanes:2});
-      add('straight',100,{lanes:3});
-      bendPair(3);
-      if(rng()<ROAD_CURVES.extraPairChance)bendPair(3);
-      else add('straight',100+Math.floor(rng()*5)*20,{lanes:3});
-    }
-    add('straight',240,{lanes:3});
+    if(courseLevel)planCourse(courseLevel,add);else planSurvivalSegments(add,rng);
     this.length=s;
     this.closureSegments=this.segments.filter(seg=>seg.kind==='taper'||seg.kind==='wall');
     this.wallSegments=this.closureSegments.filter(seg=>seg.kind==='wall');
-    this.structures=[];
-    const structureRng=random(seed^0x163fdab9);
-    for(let start=300,index=0;start<s-500;index++){
-      const kind=index===0?'viaduct':index===1?'dip':structureRng()<.55?'viaduct':'dip';
-      const flat=kind==='viaduct'?80:ROAD_INFRASTRUCTURE.dipLength;
-      // 高度与坡长独立随机:可能抽出更高更缓的长坡(顶峰较远),也可能抽出更高且很快到顶的短坡;
-      // 最小坡长按最大坡度反推,保证 smooth 坡道的峰值坡度不越界。
-      const magnitude=kind==='viaduct'
-        ?ROAD_INFRASTRUCTURE.viaductHeightMin+structureRng()*(ROAD_INFRASTRUCTURE.viaductHeightMax-ROAD_INFRASTRUCTURE.viaductHeightMin)
-        :ROAD_INFRASTRUCTURE.dipDepthMin+structureRng()*(ROAD_INFRASTRUCTURE.dipDepthMax-ROAD_INFRASTRUCTURE.dipDepthMin);
-      const height=kind==='viaduct'?magnitude:-magnitude;
-      const rampBase=kind==='viaduct'
-        ?ROAD_INFRASTRUCTURE.viaductRampMin+structureRng()*(ROAD_INFRASTRUCTURE.viaductRampMax-ROAD_INFRASTRUCTURE.viaductRampMin)
-        :ROAD_INFRASTRUCTURE.dipRampMin+structureRng()*(ROAD_INFRASTRUCTURE.dipRampMax-ROAD_INFRASTRUCTURE.dipRampMin);
-      const ramp=Math.max(Math.ceil(Math.abs(height)*1.5/ROAD_INFRASTRUCTURE.maxGrade/5)*5,Math.round(rampBase/5)*5);
-      const length=ramp*2+flat;
-      const choice=structureRng()<.55?'rail':'river',feature=kind==='dip'&&choice==='rail'?'valley':choice;
-      this.structures.push({start,end:start+length,length,ramp,flat,height,kind,feature,
-        center:start+length/2,flatStart:start+ramp,flatEnd:start+ramp+flat});
-      // 建筑道路之间留出足够长的平地区间，容纳加长后的分叉及两端缓冲。
-      start+=length+ROAD_INFRASTRUCTURE.gapMin+Math.floor(structureRng()*((ROAD_INFRASTRUCTURE.gapMax-ROAD_INFRASTRUCTURE.gapMin)/20+1))*20;
-    }
+    this.structures=courseLevel?[]:planStructures(seed,s);
     this.samples=[];
     let x=0,z=0,heading=0;
     const elevationPoint={};
@@ -78,6 +88,41 @@ export class Road {
     this.end=this.samples[this.samples.length-1];
     this.worksites=[];
     this.forks=[];
+    if(courseLevel===4){
+      for(const start of PORT.forks){
+        const fork={start,end:start+PORT.forkSpan,span:PORT.forkSpan,side:1,lanes:2,edge:.4+2*LANE_WIDTH,separation:PORT.separation,mainAmplitude:PORT.separation,windingMain:true,index:this.forks.length};
+        this.buildForkSamples(fork);this.forks.push(fork);
+      }
+    }
+    if(!courseLevel)this.planSurvivalForks(seed);
+    this.minimumPathScale=1;
+    for(const fork of this.forks)for(const points of [fork.mainSamples,fork.branchSamples])for(const point of points)this.minimumPathScale=Math.min(this.minimumPathScale,point.scale);
+    if(courseLevel===4){
+      for(const start of PORT.forks.slice(0,-1)){
+        const entry=start+PORT.forkSpan+85,length=PORT.workLength;
+        this.worksites.push({start:entry,end:entry+length,length,lane:2,direction:1,d:laneD(2),dimensions:{width:ROADWORKS.barrierWidth,length:length+.7}});
+      }
+    }
+    if(courseLevel)return;
+    const worksRng=random(seed^0x49a7d312);
+    for(let slot=ROADWORKS.first;slot<this.length-300;slot+=ROADWORKS.interval){
+      const start=slot+Math.floor(worksRng()*80),length=ROADWORKS.minLength+Math.floor(worksRng()*(ROADWORKS.maxLength-ROADWORKS.minLength+1)),end=start+length;
+      if(worksRng()>=ROADWORKS.chance)continue;
+      // 施工前后留出稳定宽度和并道缓冲，不与永久收窄、扩道叠加。
+      if(this.segments.some(seg=>['taper','wall','open'].includes(seg.kind)&&seg.end>=start-ROADWORKS.warningDistance&&seg.start<=end+180)||this.structures.some(site=>site.end>=start-100&&site.start<=end+100)||this.forks.some(fork=>fork.end>=start-ROADWORKS.warningDistance&&fork.start<=end+180))continue;
+      const direction=worksRng()<.75?1:-1,lane=Math.floor(worksRng()*this.available(start));
+      this.worksites.push({start,end,length,lane,direction,d:laneD(lane,direction),dimensions:{width:ROADWORKS.barrierWidth,length:length+.7}});
+    }
+    const blocksRng=random(seed^0x2b74e931);
+    for(let slot=ROADBLOCKS.first;slot<this.length-300;slot+=ROADBLOCKS.interval){
+      const start=slot+Math.floor(blocksRng()*80);
+      if(blocksRng()>=ROADBLOCKS.chance)continue;
+      if(!this.stable(start-ROADBLOCKS.warningDistance,start+180)||this.structures.some(site=>site.end>=start-100&&site.start<=start+100)||this.forks.some(fork=>fork.end>=start-ROADBLOCKS.warningDistance&&fork.start<=start+180)||this.worksites.some(site=>site.end>=start-120&&site.start<=start+120))continue;
+      const direction=blocksRng()<.75?1:-1,lane=Math.floor(blocksRng()*this.available(start));
+      this.worksites.push({start,end:start,length:0,blockade:true,lane,direction,d:laneD(lane,direction),dimensions:{width:ROADBLOCKS.width,length:ROADBLOCKS.depth}});
+    }
+  }
+  planSurvivalForks(seed){
     const forkRng=random(seed^0x418e79a3);
     for(let pass=0;pass<2;pass++){
       if(pass&&this.forks.length)break;
@@ -101,25 +146,6 @@ export class Road {
           this.forks.push(fork);break;
         }
       }
-    }
-    this.minimumPathScale=1;
-    for(const fork of this.forks)for(const points of [fork.mainSamples,fork.branchSamples])for(const point of points)this.minimumPathScale=Math.min(this.minimumPathScale,point.scale);
-    const worksRng=random(seed^0x49a7d312);
-    for(let slot=ROADWORKS.first;slot<this.length-300;slot+=ROADWORKS.interval){
-      const start=slot+Math.floor(worksRng()*80),length=ROADWORKS.minLength+Math.floor(worksRng()*(ROADWORKS.maxLength-ROADWORKS.minLength+1)),end=start+length;
-      if(worksRng()>=ROADWORKS.chance)continue;
-      // 施工前后留出稳定宽度和并道缓冲，不与永久收窄、扩道叠加。
-      if(this.segments.some(seg=>['taper','wall','open'].includes(seg.kind)&&seg.end>=start-ROADWORKS.warningDistance&&seg.start<=end+180)||this.structures.some(site=>site.end>=start-100&&site.start<=end+100)||this.forks.some(fork=>fork.end>=start-ROADWORKS.warningDistance&&fork.start<=end+180))continue;
-      const direction=worksRng()<.75?1:-1,lane=Math.floor(worksRng()*this.available(start));
-      this.worksites.push({start,end,length,lane,direction,d:laneD(lane,direction),dimensions:{width:ROADWORKS.barrierWidth,length:length+.7}});
-    }
-    const blocksRng=random(seed^0x2b74e931);
-    for(let slot=ROADBLOCKS.first;slot<this.length-300;slot+=ROADBLOCKS.interval){
-      const start=slot+Math.floor(blocksRng()*80);
-      if(blocksRng()>=ROADBLOCKS.chance)continue;
-      if(!this.stable(start-ROADBLOCKS.warningDistance,start+180)||this.structures.some(site=>site.end>=start-100&&site.start<=start+100)||this.forks.some(fork=>fork.end>=start-ROADBLOCKS.warningDistance&&fork.start<=start+180)||this.worksites.some(site=>site.end>=start-120&&site.start<=start+120))continue;
-      const direction=blocksRng()<.75?1:-1,lane=Math.floor(blocksRng()*this.available(start));
-      this.worksites.push({start,end:start,length:0,blockade:true,lane,direction,d:laneD(lane,direction),dimensions:{width:ROADBLOCKS.width,length:ROADBLOCKS.depth}});
     }
   }
   buildForkSamples(fork){
@@ -207,9 +233,10 @@ export class Road {
     // 由当前位置投影到副路，切换坐标系时保持世界位置连续。
     const world=this.at(car.s,car.d,car.route),fork=this.route(route),samples=fork.branchSamples;
     let best=null;
-    for(let i=0;i<samples.length-1;i++){
+    const offset=car.s-fork.start,first=Math.max(0,Math.ceil((offset-25)/5));
+    const last=Math.min(samples.length-2,Math.floor((offset+25)/5));
+    for(let i=first;i<=last;i++){
       const a=samples[i],b=samples[i+1],station=fork.lap*this.length+a.s;
-      if(Math.abs(station-car.s)>25)continue;
       const ax=a.x+fork.lap*this.end.x,az=a.z+fork.lap*this.end.z,dx=b.x-a.x,dz=b.z-a.z;
       const t=clamp(((world.x-ax)*dx+(world.z-az)*dz)/(dx*dx+dz*dz),0,1),x=ax+dx*t,z=az+dz*t;
       const distance=(world.x-x)**2+(world.z-z)**2;
@@ -236,6 +263,7 @@ export class Road {
     const fork=this.fork(s);return Boolean(fork&&Math.abs(d-this.branchCenter(s,fork.id))<this.edge(s,fork.id)+padding);
   }
   elevation(s,out={}){
+    if(this.courseLevel===5)return mountainElevation(s,out);
     if(this.flat){out.y=0;out.grade=0;return out;}
     out.y=0;out.grade=0;
     if(s<0)return out;
@@ -271,6 +299,7 @@ export class Road {
     }
   }
   groundElevation(s){
+    if(this.courseLevel===5)return this.elevation(s).y;
     if(this.flat)return 0;
     if(s<0)return 0;
     const local=s%this.length;

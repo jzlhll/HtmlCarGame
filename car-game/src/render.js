@@ -1,3 +1,5 @@
+import { CourseView } from './course-view.js';
+import { COURSE_THEMES } from './config.js';
 import * as THREE from 'three';
 import { prepareModelAssets } from './model-generation.js';
 import { MODEL_APPEARANCE, DEATH_ANIMATION, CAR_STYLES, TRUCK_STYLES, TANKER, VEHICLES, TRAFFIC_COLORS, TRAFFIC_DENSITY, DINOSAURS, COINS, ROCKETS, MODEL_PREWARM, SECOND_LEVEL_SCENE, DISASTERS, SHELL, TREE_SCENERY, ROAD_RENDER, RENDER_QUALITY, POLICE, CAMERA, SIDE_IMPACT, laneD, random, clamp, lerp, carColor, DEFAULT_CAR_COLOR } from './config.js';
@@ -176,9 +178,14 @@ export class GameRenderer {
       this.origin=origin;
     }
     // 静态场景每十米更新一次几何，其余帧只转换父节点，弯道和坡道仍连续移动。
-    const cached=this.staticOrigin,dx=cached.x-origin.x,dz=cached.z-origin.z,cos=Math.cos(origin.heading),sin=Math.sin(origin.heading);
-    this.staticGroup.position.set(cos*dx+sin*dz,cached.y-origin.y,-sin*dx+cos*dz);
-    this.staticGroup.rotation.y=origin.heading-cached.heading;
+    this.placeFromOrigin(this.staticGroup,this.staticOrigin);
+    this.courseView?.update(s,game.course);
+  }
+  placeFromOrigin(group,anchor){
+    const origin=this.origin,dx=anchor.x-origin.x,dz=anchor.z-origin.z;
+    const cos=Math.cos(origin.heading),sin=Math.sin(origin.heading);
+    group.position.set(cos*dx+sin*dz,anchor.y-origin.y,-sin*dx+cos*dz);
+    group.rotation.y=origin.heading-anchor.heading;
   }
   updateRoad(s){
     // 所有条带共享采样；截止点两侧在同一位置分别保留宽、窄边界，避免斜边随采样移动和交叠闪烁。
@@ -366,6 +373,7 @@ export class GameRenderer {
   }
   configureRoadMaterials(level,environment=0){
     const roadMaterial=level===3?this.disasterView.roadMaterials[environment]:level===2?this.dirtMaterial:this.asphaltMaterial,shoulderMaterial=level===3?this.disasterView.shoulderMaterials[environment]:material(level===2?SECOND_LEVEL_SCENE.shoulder:0x8195a0);
+    if(this.roadMaterial===roadMaterial&&this.shoulderMaterial===shoulderMaterial)return;
     // 更换已有节点的材质不会触发 childadded，准备与运行共用最终材质及浓雾处理。
     this.weatherView.distanceFog.bind(roadMaterial);this.weatherView.distanceFog.bind(shoulderMaterial);
     const groundMaterial=level===3?this.disasterView.groundMaterials[environment]:this.groundMaterial;this.weatherView.distanceFog.bind(groundMaterial);for(const i of [0,1])this.strips[i].mesh.material=groundMaterial;
@@ -379,6 +387,12 @@ export class GameRenderer {
     try{
       await prepareModelAssets(game.level);
       if(game.level===3&&!this.disasterView)this.disasterView=new DisasterView(this.scene);
+      if(game.course){
+        this.courseView??=new CourseView(this);
+        this.road=game.road;this.origin=this.road.at(0);
+        this.courseView.update(0,game.course);
+        if(game.level===4)while(this.branchRoad.views.length<2)this.branchRoad.views.push(this.branchRoad.create());
+      }
       this.configureRoadMaterials(game.level);
       const colorKey=this.carColorId;
       if(this.preparedLevels.has(game.level)&&this.preparedColors.has(colorKey))return;
@@ -475,15 +489,20 @@ export class GameRenderer {
     this.configureRoadMaterials(this.level,game.disasters?.environment??0);
     surfaceTexture('water').offset.set(game.activeSeconds*.014,game.activeSeconds*.008);
     this.playerRoute=game.player.route;this.whiteHorse=game.whiteHorse;this.road=game.road;this.origin=this.road.at(this.renderPlayer.s);
-    const staticStart=performance.now();this.updateStatic(game);if(this.level!==3)this.scenery(game.player.s);this.sceneryWindow.group.visible=this.level!==3;this.staticMs=performance.now()-staticStart;this.infrastructure.draw(this,game);this.drawShells(game);this.drawCows(game);
+    const staticStart=performance.now();this.updateStatic(game);if(this.level<3)this.scenery(game.player.s);this.sceneryWindow.group.visible=this.level<3;this.staticMs=performance.now()-staticStart;this.infrastructure.draw(this,game);this.drawShells(game);this.drawCows(game);
     this.updateCamera(game,dt);this.trafficView.begin(this.camera,this.light,true,this.quality.settings.shadowDistance);
     const season=game.season(),a=palette[season.index],b=palette[(season.index+1)%4];
-    if(this.level===3)this.roadside.reset();else this.roadside.draw(this,game.player.s,season,game.activeSeconds);
+    if(this.level<3)this.roadside.draw(this,game.player.s,season,game.activeSeconds);
     const blend=(out,key)=>out.setHex(a[key]).lerp(this.colorB.setHex(b[key]),season.blend);
     blend(this.groundMaterial.color,'ground');blend(this.leafMaterial.color,'leaf');blend(this.waterMaterial.color,'water');blend(this.scene.background,'sky');
     this.light.color.setHex(this.level===2?SECOND_LEVEL_SCENE.sun:0xfff1cb);
     if(this.level===2){this.groundMaterial.color.setHex(SECOND_LEVEL_SCENE.ground);this.waterMaterial.color.setHex(SECOND_LEVEL_SCENE.water);this.scene.background.setHex(SECOND_LEVEL_SCENE.sky);this.rocks.material.color.setHex(SECOND_LEVEL_SCENE.rock);this.trunks.material.color.setHex(SECOND_LEVEL_SCENE.trunk);}else this.rocks.material.color.setHex(0xa5b2a7);
     if(this.level===3){const theme=DISASTERS.themes[game.disasters.environment];this.groundMaterial.color.setHex(theme.ground);this.scene.background.setHex(theme.sky);this.light.color.setHex(theme.sun);}
+    if(game.course){
+      const theme=COURSE_THEMES[game.level];
+      this.groundMaterial.color.setHex(theme.ground);this.scene.background.setHex(theme.sky);this.light.color.setHex(theme.sun);
+    }
+    this.light.intensity=this.level===6?1.1:2.6;
     this.scene.fog.color.copy(this.scene.background);
     if(this.playerRank!==game.player.rank){this.playerMud.dispose();this.scene.remove(this.player);this.player=vehicleModel(game.player.rank,true,carColor(this.carColorId).hex);this.playerMud=mudCoating(this.player);this.player.add(this.exhaust);this.scene.add(this.player);this.playerRank=game.player.rank;this.upgradeTime=.25;}
     this.upgradeTime=Math.max(0,this.upgradeTime-simDt);
@@ -503,6 +522,7 @@ export class GameRenderer {
     this.player.visible=!deathResult&&!(game.state==='QUIZ'&&game.quiz?.rescue)&&(!dying||game.deathTime<1.1)&&(!blink||dying);this.player.scale.setScalar(dying?Math.max(.01,1-game.deathTime*.85):1-this.upgradeTime);
     for(const wheel of this.player.children)if(wheel.userData.wheelRadius)wheel.rotateY(-visual.speed/3.6/wheel.userData.wheelRadius*(exiting?dt:simDt));
     if(dying){this.player.position.y=game.deathTime*.8;this.player.position.z-=game.deathTime*9;this.player.rotation.z=game.deathTime*2;}
+    this.courseView?.drawCargo(this,game);
     this.drawDriving(game,dt);
     const ids=this.carIds;ids.clear();for(const car of game.traffic.cars)if(!car.remove)ids.add(car.id);
     for(const id of this.views.keys())if(!ids.has(id))this.release(id);

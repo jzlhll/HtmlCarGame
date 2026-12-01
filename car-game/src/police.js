@@ -10,6 +10,7 @@ export class PoliceEvent {
   constructor(seed,level=1){
     this.rng=random(seed^0x5f3c92);this.nextId=1;this.netSeq=1;
     this.police=null;this.nets=[];
+    this.available=level<=2;
     this.intervalSeconds=level===2?POLICE.secondLevelIntervalSeconds:POLICE.intervalSeconds;this.maxChaseSeconds=level===1?POLICE.firstLevelMaxChaseSeconds:level===3?POLICE.thirdLevelMaxChaseSeconds:POLICE.maxChaseSeconds;this.nextAt=this.nextWindow(0);
   }
   nextWindow(now){return (Math.floor(now/this.intervalSeconds)+1)*this.intervalSeconds;}
@@ -24,6 +25,7 @@ export class PoliceEvent {
     if(road.closures(s-40,80).length){this.nextAt=now+5;return;}
     const lanes=road.available(s);
     const lane=Math.floor(this.rng()*lanes),d=road.branchCenter(s)+laneD(lane);
+    this.available=false;
     this.police={id:'police:'+this.nextId++,s,d,route:null,speed:p.speed*POLICE.closeRatio,previous:{s,d},chase:0,nextNet:0,
       dimensions:{length:VEHICLES[3].length,width:VEHICLES[3].width}};
   }
@@ -32,7 +34,7 @@ export class PoliceEvent {
     // 渔网生成即生效，按有效运行时间存活 netKeep 秒。
     this.nets=this.nets.filter(net=>now-net.born<POLICE.netKeep);
     if(!this.police){
-      if(now>=this.nextAt)this.spawn(game);
+      if(this.available&&now>=this.nextAt&&now+this.maxChaseSeconds<=game.levelDuration)this.spawn(game);
       if(!this.police)return;
     }
     const police=this.police;

@@ -43,7 +43,7 @@ export class Input {
     window.addEventListener('keyup',event=>{if(keys.has(event.code)){if(!event.altKey&&!event.ctrlKey&&!event.metaKey&&!editing(event.target))event.preventDefault();const lateral=this.lateral;this.pressed.delete(event.code);if(this.lateral!==lateral){this.lateralSeconds=0;this.lateralDirection=this.lateral;}}},true);
     window.addEventListener('blur',()=>{this.clear();this.onBlur();});
     document.addEventListener('visibilitychange',()=>{if(document.hidden){this.clear();this.onBlur();}});
-    container.addEventListener('pointerdown',event=>{if(!event.target.closest('button,summary,input,label'))container.focus({preventScroll:true});});
+    container.addEventListener('pointerdown',event=>{if(!event.target.closest('button,summary,input,label,select'))container.focus({preventScroll:true});});
   }
   get down(){return this.pressed.has('ArrowDown')||this.touchPressed.has('ArrowDown');}
   get nitro(){return this.pressed.has('ArrowUp')||this.touchPressed.has('ArrowUp');}

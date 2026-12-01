@@ -8,7 +8,7 @@ export const TEST_OVERRIDES={active:false,keys:[]};
 const WHITELIST={
   MODEL_APPEARANCE:['profile'],
   TANKER:['firstFraction','lastFraction'],
-  LEVELS:['firstSeconds','secondSeconds','thirdSeconds','weatherChance','branchWeatherChance'],
+  LEVELS:['firstSeconds','secondSeconds','thirdSeconds','missionSeconds','weatherChance','branchWeatherChance'],
   FIRST_LEVEL_EVENTS:['endSeconds','horseCount','horseIntervalSeconds','roadblocksAfterSeconds'],
   SECOND_LEVEL_EVENTS:['trafficCompressionSeconds','roadblocksAfterSeconds'],
   DISASTERS:['environmentSeconds','narrowSeconds','volcanoInterval','waveInterval','iceInterval','collapseInterval','icebergInterval'],

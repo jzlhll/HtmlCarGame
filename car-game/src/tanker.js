@@ -14,9 +14,10 @@ export class TankerEvent {
   constructor(seed){this.rng=random(seed^0x4f73a219);this.nextAt=null;this.spawned=false;}
   step(player,traffic,now,game){
     if(this.spawned)return;
-    this.nextAt??=game.levelDuration*lerp(TANKER.firstFraction,TANKER.lastFraction,this.rng());
-    if(now<this.nextAt)return;
-    this.nextAt=now+TANKER.retrySeconds;
+    const progress=game.course?player.s:now;
+    this.nextAt??=(game.course?.finish??game.levelDuration)*lerp(TANKER.firstFraction,TANKER.lastFraction,this.rng());
+    if(progress<this.nextAt)return;
+    this.nextAt=progress+(game.course?Math.max(1,player.speed/3.6):1)*TANKER.retrySeconds;
     const road=traffic.road,rng=this.rng;
     for(let attempt=0;attempt<6;attempt++){
       let s=player.s,route=player.route??null,distance=lerp(TANKER.aheadMin,TANKER.aheadMax,rng());
