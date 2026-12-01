@@ -25,22 +25,16 @@ const markup = `
     </aside>
     <div class="cockpit">
       <header id="flight-bar" class="flight-bar" aria-label="飞行状态" hidden>
-        <div class="flight-location">
-          <span id="sector" class="sector-label"></span>
-          <span id="level"></span>
-          <span class="life"><span aria-hidden="true">♥</span><span class="sr-only">生命</span> <b id="lives"></b></span>
-        </div>
+        <span class="readout level" title="关数"><i aria-hidden="true">⚑</i><span class="sr-only">关数</span><b id="level"></b></span>
+        <span class="readout life" title="生命"><i aria-hidden="true">♥</i><span class="sr-only">生命</span><b id="lives"></b></span>
         <div class="route">
-          <span id="route-time"></span>
-          <div id="route-track" class="route-track" aria-hidden="true"><div class="route-fill" id="route-fill"></div></div>
-          <div id="boss" class="boss" hidden>
-            <div class="boss-readout"><span id="boss-name"></span><span id="boss-health"></span></div>
-            <div class="boss-bar"><div id="boss-fill"></div></div>
-          </div>
+          <span id="route-clock" class="readout" title="航线用时"><i aria-hidden="true">◷</i><span class="sr-only">航线用时</span><b id="route-time"></b></span>
+          <span id="boss" class="readout" title="首领剩余耐久" hidden><i aria-hidden="true">◆</i><span id="boss-name" class="sr-only"></span><span class="sr-only">剩余耐久</span><b id="boss-health"></b></span>
+          <span class="route-track" aria-hidden="true"><span class="route-fill" id="route-fill"></span></span>
         </div>
-        <div class="score"><span>得分</span><b id="score"></b></div>
+        <span class="readout score" title="得分"><i aria-hidden="true">★</i><span class="sr-only">得分</span><b id="score"></b></span>
         <button id="pause" class="pause" type="button" aria-label="暂停游戏" title="暂停（空格 / Esc）">
-          <span class="pause-icon" aria-hidden="true"></span><span class="pause-label">暂停</span>
+          <span class="pause-icon" aria-hidden="true"></span>
         </button>
       </header>
       <section class="frame" aria-label="战场">
@@ -424,24 +418,26 @@ export function mount({ development = false, options = {}, errors = [] } = {}) {
     const { player, route, boss, phase, visualTick, routeTick } = game;
     const bossBar = $('boss');
     const alert = $('alert');
-    setText($('sector'), route.sector.name);
-    setText($('level'), '第 ' + route.level + ' 关');
+    setText($('level'), String(route.level));
     setText($('lives'), String(player.lives));
-    setText($('score'), format(game.score));
+    setText($('score'), String(game.score));
     const feedback = $('pickup-feedback');
     feedback.hidden = !game.feedback;
     if (game.feedback) setText(feedback, game.feedback.description);
-    const time = Math.min(routeEnd, routeTick);
-    $('route-fill').style.transform = 'scaleX(' + time / routeEnd + ')';
-    setText($('route-time'), Math.floor(time / ticks(1)) + ' / ' + GAME.routeSeconds + ' 秒');
     bossBar.hidden = phase !== 'boss' || !boss?.vulnerable;
-    $('route-track').hidden = !bossBar.hidden;
-    if (!bossBar.hidden) {
-      const ratio = Math.max(0, boss.hp / boss.maxHp);
+    $('route-clock').hidden = !bossBar.hidden;
+    let progress;
+    if (bossBar.hidden) {
+      const time = Math.min(routeEnd, routeTick);
+      const seconds = Math.floor(time / ticks(1));
+      setText($('route-time'), Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0'));
+      progress = time / routeEnd;
+    } else {
+      progress = Math.max(0, boss.hp / boss.maxHp);
       setText($('boss-name'), ENEMIES[boss.type].name);
-      setText($('boss-health'), Math.ceil(ratio * 100) + '%');
-      $('boss-fill').style.transform = 'scaleX(' + ratio + ')';
+      setText($('boss-health'), Math.ceil(progress * 100) + '%');
     }
+    $('route-fill').style.transform = 'scaleX(' + progress + ')';
     const breakthrough = phase === 'transition';
     const warning = phase === 'boss' && !boss?.vulnerable;
     alert.hidden = !breakthrough && !warning;

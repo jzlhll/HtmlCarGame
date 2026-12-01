@@ -305,7 +305,7 @@ export class Game {
       const bullet = spawn(this.enemyBullets, {
         x: shotPosition(enemy, shot, index, mirror), y: enemy.y + (shot.y ?? 0),
         vx: Math.sin(angle) * speed, vy: -Math.cos(angle) * speed,
-        angle, color: shot.color, source,
+        angle, color: shot.color, charged: Boolean(shot.charged), source,
       });
       if (bullet) this.stats.activeBullets++;
       else this.stats.failed++;

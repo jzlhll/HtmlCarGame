@@ -1,11 +1,12 @@
 import { ENEMIES, GAME, PAYLOADS, RESOURCE_RECIPES, RESOURCE_SPEC, SECTORS } from './config.js';
+import { makeSkyChart } from './sky-chart.js';
 import { BATTLE_MODELS } from './models.js';
 import { randomSource } from './route.js';
 
 const DB_NAME = 'thunder-strike:assets:v1';
 const STORE = 'resources';
 const GEOMETRY_NAMES = [
-  'player', ...Object.keys(ENEMIES), ...PAYLOADS, 'station', 'planet', 'dreadnought', 'truss', 'ice', 'plating',
+  'player', ...Object.keys(ENEMIES), ...PAYLOADS, 'station', 'planet', 'dreadnought',
 ];
 
 export async function runBatches(iterator, progress) {
@@ -86,8 +87,7 @@ function validStars(value) {
   return value && sameBuffer(value.xyz, count * 3) && sameBuffer(value.glow, count);
 }
 
-function validNebula(value) {
-  const { width, height } = RESOURCE_SPEC.nebula;
+function validPixels(value, { width, height }) {
   return value instanceof Uint8Array && value.length === width * height * 4;
 }
 
@@ -135,11 +135,13 @@ export async function prepareAssets(progress) {
     progress('展开三片星区');
     const sectors = SECTORS.map((_, index) => index);
     const stars = await getGroup(db, 'starfield', sectors, validStars, makeStars);
-    const nebula = await getGroup(db, 'nebula', sectors, validNebula, makeNebula);
+    const nebula = await getGroup(db, 'nebula', sectors, data => validPixels(data, RESOURCE_SPEC.nebula), makeNebula);
+    const sky = await getGroup(db, 'skyChart', sectors, data => validPixels(data, RESOURCE_SPEC.skyChart), makeSkyChart);
     return {
-      geometry: geometry.results[0], stars: stars.results, nebula: nebula.results,
-      persistent: geometry.persistent && stars.persistent && nebula.persistent,
-      hits: geometry.hits + stars.hits + nebula.hits,
+      geometry: Object.fromEntries(GEOMETRY_NAMES.map(name => [name, geometry.results[0][name]])),
+      stars: stars.results, nebula: nebula.results, sky: sky.results,
+      persistent: geometry.persistent && stars.persistent && nebula.persistent && sky.persistent,
+      hits: geometry.hits + stars.hits + nebula.hits + sky.hits,
     };
   } finally {
     db?.close();
@@ -240,38 +242,9 @@ function dreadnought(g) {
   }
 }
 
-function debris(g, name, random) {
-  if (name === 'truss') {
-    g.rect(-4.6, -6, 0.45, 12, 0x2e526a);
-    g.rect(4.1, -6, 0.5, 12, 0x304961);
-    for (let i = 0; i < 4; i++) {
-      const y = i * 3 - 6;
-      g.rect(-4.6, y, 9, 0.3, 0x3c5b70);
-      g.polygon([[-4.1, y], [-3.1, y], [4.15, y + 3], [3.1, y + 3]], 0x273e57);
-    }
-    g.rect(-0.15, 6, 0.3, 3, 0x5f8187);
-    return;
-  }
-  for (let index = 0; index < 3; index++) {
-    const x = index * 2 - 2;
-    const y = (random() - 0.5) * 3;
-    const color = name === 'ice' ? 0x524c73 : 0x77414b;
-    g.polygon([[x - 2, y + 5], [x + 0.4, y + 6], [x + 2.8, y + 2],
-      [x + 1.3, y - 5], [x - 1.7, y - 4]], color, index * 0.1);
-    g.polygon([[x - 2, y + 5], [x + 0.4, y + 6], [x + 1.2, y + 1], [x - 1.7, y - 4]],
-      name === 'ice' ? 0x373658 : 0x4d2c3d, index * 0.1 + 0.06);
-  }
-}
-
 function* makeGeometry() {
-  const random = randomSource(RESOURCE_SPEC.geometry.seed);
   const result = {};
-  const models = {
-    ...BATTLE_MODELS, station, planet, dreadnought,
-    truss: g => debris(g, 'truss', random),
-    ice: g => debris(g, 'ice', random),
-    plating: g => debris(g, 'plating', random),
-  };
+  const models = { ...BATTLE_MODELS, station, planet, dreadnought };
   for (const name of GEOMETRY_NAMES) {
     const g = builder();
     models[name](g);

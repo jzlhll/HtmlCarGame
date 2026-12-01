@@ -1,4 +1,4 @@
-export const APP_VERSION = '1.3.0';
+export const APP_VERSION = '1.4.0';
 export const RECORD_FORMAT_VERSION = 1;
 export const SETTINGS_FORMAT_VERSION = 1;
 
@@ -88,11 +88,13 @@ export const WEAPONS = {
 export const RESOURCE_RECIPES = {
   geometry: 3,
   starfield: 1,
+  skyChart: 1,
   nebula: 1,
 };
 
 export const RESOURCE_SPEC = {
   geometry: { seed: 307 },
+  skyChart: { seed: 653, width: 544, height: 960, pixelsPerUnit: 4 },
   starfield: { seed: 1987, count: 450, span: 180 },
   nebula: { seed: 941, width: 224, height: 384 },
 };
@@ -104,14 +106,14 @@ export const SECTORS = [
 ];
 
 export const ENEMIES = {
-  scout:       { name: '侦察机', hp: 2, radius: 2, score: 50, speed: 22, tier: 'small' },
-  interceptor: { name: '截击机', hp: 4, radius: 2.5, score: 100, speed: 15, tier: 'small' },
-  shear:       { name: '剪翼机', hp: 3, radius: 2, score: 80, speed: 20, tier: 'small' },
-  guard:       { name: '环卫机', hp: 3, radius: 2.5, score: 90, speed: 18, tier: 'small' },
-  supply:      { name: '补给机', hp: 6, radius: 4, score: 150, speed: 10, tier: 'supply' },
-  gunboat:     { name: '炮艇', hp: 14, radius: 5, score: 220, speed: 16, tier: 'medium' },
-  ringguard:   { name: '环盾舰', hp: 18, radius: 6, score: 260, speed: 16, tier: 'medium' },
-  spindle:     { name: '纺锤舰', hp: 16, radius: 5, score: 260, speed: 16, tier: 'medium' },
+  scout:       { name: '侦察机', hp: 2, scale: 1.65, radius: 4.8, score: 50, speed: 22, tier: 'small' },
+  interceptor: { name: '截击机', hp: 4, scale: 1.65, radius: 5.8, score: 100, speed: 15, tier: 'small' },
+  shear:       { name: '剪翼机', hp: 3, scale: 1.65, radius: 5.4, score: 80, speed: 20, tier: 'small' },
+  guard:       { name: '环卫机', hp: 3, scale: 1.65, radius: 5, score: 90, speed: 18, tier: 'small' },
+  supply:      { name: '补给机', hp: 6, scale: 1.25, radius: 6, score: 150, speed: 10, tier: 'supply' },
+  gunboat:     { name: '炮艇', hp: 14, scale: 1.25, radius: 8, score: 220, speed: 16, tier: 'medium' },
+  ringguard:   { name: '环盾舰', hp: 18, scale: 1.25, radius: 7.5, score: 260, speed: 16, tier: 'medium' },
+  spindle:     { name: '纺锤舰', hp: 16, scale: 1.25, radius: 6.25, score: 260, speed: 16, tier: 'medium' },
   cruiser:     { name: '巡洋舰', hp: 90, cap: 131, radius: 14, score: 1000, speed: 12, range: 22, tier: 'boss',
     shapes: [['ellipse', 0, 0, 4, 7], ['ellipse', -8, 0, 6, 3], ['ellipse', 8, 0, 6, 3]] },
   carrier:     { name: '星环母舰', hp: 105, cap: 153, radius: 13, score: 1000, speed: 0, range: 0, tier: 'boss',
@@ -143,7 +145,7 @@ export const SUPPLIES = [
 export const SUPPLY_ATTACK = {
   first: 1.2,
   interval: 3.2,
-  shot: { shape: 'line', count: 1, angle: 0, y: -5.7, speed: 26, label: '直线炮', color: 0 },
+  shot: { shape: 'line', count: 1, angle: 0, y: -5.7 * ENEMIES.supply.scale, speed: 26, label: '直线炮', color: 0 },
 };
 
 export const SHIELD_PICKUP = {

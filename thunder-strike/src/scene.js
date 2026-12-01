@@ -1,10 +1,13 @@
 import * as THREE from 'three';
 import { prepareAssets, runBatches } from './assets.js';
 import { ENEMIES, GAME, PAYLOADS, PLAYER, RESOURCE_SPEC, SECTORS } from './config.js';
-import { clamp, mix, randomSource, shotAngle, shotPosition, ticks } from './route.js';
+import { clamp, mix, shotAngle, shotPosition, ticks } from './route.js';
 
 const halfWidth = GAME.width / 2;
 const halfHeight = GAME.height / 2;
+const chartSpeed = 5.5;
+const deepSkySpeed = 1.1;
+const chartHeight = RESOURCE_SPEC.skyChart.height / RESOURCE_SPEC.skyChart.pixelsPerUnit;
 const visualTypes = Object.keys(ENEMIES);
 const bulletColors = [0xff9168, 0xffbf70, 0xff758d, 0xff6549].map(hex => new THREE.Color(hex));
 const glowColors = [0xffa968, 0x79eaff, 0xff7452].map(hex => new THREE.Color(hex));
@@ -101,7 +104,7 @@ function makeStarLayer(data) {
   });
   const layer = new THREE.Points(stars, material);
   layer.frustumCulled = false;
-  layer.renderOrder = -2;
+  layer.renderOrder = -4;
   return layer;
 }
 
@@ -128,17 +131,22 @@ function makeSector(scene, assets, geometries, index, backdrop) {
   const stars = makeStarLayer(assets.stars[index]);
   scene.add(stars);
 
-  const chunks = batch(scene, geometries[['truss', 'ice', 'plating'][index]], new THREE.MeshBasicMaterial({
-    vertexColors: true, side: THREE.DoubleSide, transparent: true, depthWrite: false,
-  }), 16, -1);
-  const random = randomSource(RESOURCE_SPEC.geometry.seed + index * 1653);
-  const fragments = Array.from({ length: 16 }, (_, slot) => ({
-    x: (slot % 2 ? 1 : -1) * (25 + random() * 23),
-    y: slot * 13 + random() * 12,
-    size: 0.48 + random() * 1.13,
-    angle: (random() - 0.5) * 1.8,
+  const { width, height, pixelsPerUnit } = RESOURCE_SPEC.skyChart;
+  const chartMap = new THREE.DataTexture(assets.sky[index], width, height);
+  chartMap.flipY = true;
+  chartMap.colorSpace = THREE.SRGBColorSpace;
+  chartMap.wrapT = THREE.RepeatWrapping;
+  chartMap.repeat.y = GAME.height / chartHeight;
+  chartMap.minFilter = chartMap.magFilter = THREE.LinearFilter;
+  chartMap.needsUpdate = true;
+  const chart = new THREE.Mesh(backdrop, new THREE.MeshBasicMaterial({
+    map: chartMap, transparent: true, depthWrite: false,
   }));
-  return { cloud, shape, stars, chunks, fragments };
+  chart.scale.x = width / pixelsPerUnit / GAME.width;
+  chart.position.z = -8;
+  chart.renderOrder = -1 + index / 4;
+  scene.add(chart);
+  return { cloud, shape, stars, chart };
 }
 
 function interpolation(item, alpha) {
@@ -171,8 +179,9 @@ export class FlightScene {
     progress('预热绘制管线');
     this.resize();
     for (const layer of this.sectors) {
-      layer.cloud.visible = layer.shape.visible = layer.stars.visible = layer.chunks.visible = true;
+      layer.cloud.visible = layer.shape.visible = layer.stars.visible = layer.chart.visible = true;
       this.renderer.initTexture(layer.cloud.material.map);
+      this.renderer.initTexture(layer.chart.material.map);
     }
     for (const mesh of this.warmup) {
       mesh.count = 1;
@@ -203,7 +212,7 @@ export class FlightScene {
       yield;
     }
     this.backgroundShade = new THREE.Mesh(backdrop, new THREE.MeshBasicMaterial({
-      color: 0x1a1a1a, transparent: true, opacity: 0.34, depthWrite: false,
+      color: 0x091121, transparent: true, opacity: 0.46, depthWrite: false,
     }));
     this.backgroundShade.position.z = -4;
     this.backgroundShade.renderOrder = -0.5;
@@ -243,7 +252,7 @@ export class FlightScene {
     }
     this.playerShots = batch(scene, new THREE.PlaneGeometry(0.8, 3.9), new THREE.MeshBasicMaterial({ color: 0xb5fbff }), GAME.maxPlayerBullets);
     this.missiles = batch(scene, new THREE.PlaneGeometry(1.05, 3.7), new THREE.MeshBasicMaterial({ color: 0x87fff2 }), GAME.maxPlayerBullets);
-    this.trails = batch(scene, disc, glow, GAME.maxPlayerBullets * 3, 2);
+    this.trails = batch(scene, disc, glow, GAME.maxPlayerBullets * 3 + GAME.maxEnemyBullets, 2);
     this.trails.userData.instanceColor = true;
     this.enemyShots = batch(scene, bulletShape(), material, GAME.maxEnemyBullets);
     this.enemyShots.userData.instanceColor = true;
@@ -251,14 +260,17 @@ export class FlightScene {
     this.enemyShots.onAfterRender = renderer => { this.projectileCalls = renderer.info.render.calls - this.callsBefore; };
     this.explosions = batch(scene, new THREE.RingGeometry(0.83, 1, 24), glow, GAME.maxEffects * 2, 2);
     this.explosions.userData.instanceColor = true;
+    this.chargeRings = batch(scene, this.explosions.geometry, glow, 160, 5);
+    this.chargeRings.userData.instanceColor = true;
     this.aimLines = batch(scene, new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({
       color: 0xffa36a, transparent: true, opacity: 0.64, blending: THREE.AdditiveBlending, depthWrite: false,
     }), 160, 5);
     this.aimPoints = batch(scene, disc, solid, 160, 6);
     this.aimPoints.userData.instanceColor = true;
     this.warmup = [
-      ...this.sectors.map(layer => layer.chunks), ...Object.values(this.ships), ...Object.values(this.payloads),
+      ...Object.values(this.ships), ...Object.values(this.payloads),
       this.playerShots, this.missiles, this.trails, this.enemyShots, this.explosions, this.aimLines, this.aimPoints,
+      this.chargeRings,
     ];
     this.shipCounts = Object.fromEntries(visualTypes.map(type => [type, 0]));
     this.payloadCounts = Object.fromEntries(PAYLOADS.map(type => [type, 0]));
@@ -281,37 +293,23 @@ export class FlightScene {
     this.renderer.setSize(width, height, false);
   }
 
-  placeSector(index, opacity, time, routeTime, streamed) {
-    const { cloud, shape, stars, chunks, fragments } = this.sectors[index];
+  placeSector(index, opacity, time, routeTime) {
+    const { cloud, shape, stars, chart } = this.sectors[index];
     const enabled = opacity > 0;
-    cloud.visible = shape.visible = stars.visible = chunks.visible = enabled;
+    cloud.visible = shape.visible = stars.visible = chart.visible = enabled;
     if (!enabled) return;
     cloud.scale.x = stars.scale.x = this.fieldWidth / GAME.width;
     cloud.material.opacity = opacity;
-    cloud.material.map.offset.y = (time * 0.8 / GAME.height) % 1;
+    cloud.material.map.offset.y = (time * deepSkySpeed / GAME.height) % 1;
     const approach = clamp((routeTime - 100) / 20, 0, 1);
     shape.material.opacity = opacity * (index === 2 ? 0.78 : 0.75);
-    shape.position.set([-19, 32, 0][index], [46, 48, 61][index] - time * 0.8, -24);
+    shape.position.set([-19, 32, 0][index], [46, 48, 61][index] - time * deepSkySpeed, -24);
     shape.scale.setScalar(index === 2 ? 0.92 * (1 + approach * 0.15) : 1);
     stars.material.uniforms.opacity.value = opacity;
     stars.material.uniforms.dpr.value = this.dpr;
-    stars.material.uniforms.offset.value = time * 3 % RESOURCE_SPEC.starfield.span;
-    chunks.material.opacity = opacity * 0.72;
-    let visible = 0;
-    const margin = 18;
-    const span = GAME.height + 2 * margin;
-    for (let slot = 0; slot < fragments.length; slot++) {
-      const item = fragments[slot];
-      const start = streamed ? item.y + halfHeight + 8 : item.y;
-      const postApproach = Math.max(0, routeTime - 100);
-      const rawY = start - (time - postApproach) * 14;
-      const y = (streamed && rawY > halfHeight + margin ? rawY
-        : ((rawY + halfHeight + margin) % span + span) % span - halfHeight - margin) - postApproach * 14;
-      if (Math.abs(y) > halfHeight + margin) continue;
-      const scale = item.size;
-      transform(chunks, visible++, item.x, y, -8, item.angle + time * 0.12, scale);
-    }
-    finish(chunks, visible);
+    stars.material.uniforms.offset.value = time * deepSkySpeed % RESOURCE_SPEC.starfield.span;
+    chart.material.opacity = opacity * (0.88 - approach * 0.24);
+    chart.material.map.offset.y = (time * chartSpeed / chartHeight) % 1;
   }
 
   paintShips(game, alpha) {
@@ -326,8 +324,9 @@ export class FlightScene {
         const y = mix(enemy.py, enemy.y, alpha);
         const disc = enemy.type === 'guard' || enemy.type === 'ringguard' || enemy.type === 'carrier';
         const facing = disc ? interpolation(enemy, alpha) : Math.PI + interpolation(enemy, alpha);
-        transform(this.ships[enemy.type], counts[enemy.type]++, x, y, 0, facing);
-        if (enemy.payload) transform(this.payloads[enemy.payload], picks[enemy.payload]++, x, y, 1.5, 0, 0.72);
+        const scale = ENEMIES[enemy.type].scale ?? 1;
+        transform(this.ships[enemy.type], counts[enemy.type]++, x, y, 0, facing, scale);
+        if (enemy.payload) transform(this.payloads[enemy.payload], picks[enemy.payload]++, x, y, 1.5, 0, 0.72 * scale);
       }
       for (const drop of game.drops) {
         if (!drop.active) continue;
@@ -368,7 +367,12 @@ export class FlightScene {
         if (!bullet.active) continue;
         const x = mix(bullet.px, bullet.x, alpha);
         const y = mix(bullet.py, bullet.y, alpha);
-        transform(this.enemyShots, hostile++, x, y, 2.0, 0, 1, 1, bulletColors[bullet.color]);
+        const color = bulletColors[bullet.color];
+        if (bullet.charged) {
+          transform(this.trails, trails++, x - Math.sin(bullet.angle) * 1.4, y + Math.cos(bullet.angle) * 1.4,
+            1.9, bullet.angle, 0.55, 1.6, color);
+        }
+        transform(this.enemyShots, hostile++, x, y, 2.0, 0, 1, 1, color);
       }
     }
     finish(this.playerShots, shots);
@@ -380,6 +384,7 @@ export class FlightScene {
   paintWarnings(game, alpha) {
     let lines = 0;
     let eyes = 0;
+    let rings = 0;
     if (game) {
       for (const enemy of game.enemies) {
         if (!enemy.active || !enemy.warnings.length) continue;
@@ -387,11 +392,21 @@ export class FlightScene {
         const y = mix(enemy.py, enemy.y, alpha);
         const { mirror } = game.route;
         for (const warning of enemy.warnings) {
-          const pulse = 0.8 + Math.sin((warning.until - game.routeTick) * 0.4) * 0.21;
+          const remaining = warning.until - game.routeTick;
+          const pulse = 0.8 + Math.sin(remaining * 0.4) * 0.21;
+          const charge = 1 - clamp((remaining + 1 - alpha) / ticks(GAME.warning), 0, 1);
           for (let index = 0; index < warning.count; index++) {
             const angle = shotAngle(warning, index, mirror);
             const sx = shotPosition(enemy, warning, index, mirror) - enemy.x + x;
             const sy = y + (warning.y ?? 0);
+            if (warning.charged) {
+              const ring = mix(2.5, 0.85, charge);
+              const core = mix(0.25, 0.81, charge);
+              const color = bulletColors[warning.color];
+              transform(this.chargeRings, rings++, sx, sy, 2.4, 0, ring, ring, color);
+              transform(this.aimPoints, eyes++, sx, sy, 3, 0, core, core, color);
+              continue;
+            }
             const long = warning.lock || warning.lines;
             const length = long ? 170 : warning.shape === 'ring' ? 10 : 7;
             const offset = long ? 0 : 2.7;
@@ -406,6 +421,7 @@ export class FlightScene {
     }
     finish(this.aimLines, lines);
     finish(this.aimPoints, eyes, true);
+    finish(this.chargeRings, rings, true);
   }
 
   paintEffects(game, alpha) {
@@ -435,7 +451,7 @@ export class FlightScene {
       const upcoming = transition && index === (current + 1) % this.sectors.length;
       this.placeSector(index, active ? 1 - blend : upcoming ? blend : 0,
         upcoming ? blend * GAME.stageBreak : routeTime + (game?.sceneLead ?? 0),
-        active ? routeTime : 0, upcoming || Boolean(game?.sceneLead));
+        active ? routeTime : 0);
     }
 
     const character = game?.player;

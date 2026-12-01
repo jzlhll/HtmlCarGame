@@ -183,7 +183,8 @@ canvas {
   top: 0;
   left: var(--hangar-padding);
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(110px, 1fr) minmax(0, 1fr) auto;
+  grid-template-areas: "level life route score pause";
+  grid-template-columns: max-content max-content minmax(5em, 1fr) max-content 44px;
   align-items: center;
   gap: 16px;
   height: var(--flight-bar-height);
@@ -195,25 +196,27 @@ canvas {
   font-size: 13px;
   font-variant-numeric: tabular-nums;
 }
-.flight-location, .score { display: flex; align-items: center; min-width: 0; gap: 10px; white-space: nowrap; }
-.sector-label, #level, .score b, #route-time, #boss-name {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
+.readout {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45em;
+  white-space: nowrap;
+  font: 650 1em/1 var(--mono);
 }
-.sector-label { color: var(--cyan); font-size: 12px; }
-.flight-location .life { flex: none; color: var(--danger); }
-.flight-location .life b { color: #fff0f6; }
-.score { justify-content: end; gap: 6px; }
-.score > span { flex: none; color: var(--muted); font-size: 11px; }
-.score b { font-family: var(--mono); font-size: 18px; font-weight: 650; }
+.readout i { font: normal 1em/1 system-ui, sans-serif; color: var(--cyan); }
+.level { grid-area: level; }
+.flight-bar .life { grid-area: life; }
+.life i { color: var(--danger); }
+.score { grid-area: score; justify-self: end; font-size: 1.2em; }
+.score i { color: #ffd074; }
 .pause {
+  grid-area: pause;
   display: inline-flex;
   justify-content: center;
   align-items: center;
   gap: 6px;
   min-height: 44px;
-  padding: 0 12px;
+  padding: 0;
   color: #d9f2ff;
   background: #16263a;
   border: 1px solid #4f6780;
@@ -229,7 +232,9 @@ canvas {
   background: linear-gradient(90deg, currentColor 0 3px, transparent 3px 7px, currentColor 7px);
 }
 .route {
+  grid-area: route;
   display: grid;
+  justify-items: center;
   grid-template-columns: minmax(0, 1fr);
   justify-self: center;
   width: min(100%, 230px);
@@ -240,6 +245,7 @@ canvas {
   font: 600 12px var(--mono), sans-serif;
 }
 .route-track {
+  width: 100%;
   position: relative;
   height: 3px;
   background: #c0d4ed2e;
@@ -262,14 +268,8 @@ canvas {
   font-size: 11px;
   white-space: nowrap;
 }
-.boss {
-  color: #ffe4df;
-  font-size: 10px;
-}
-.boss-readout { display: flex; justify-content: space-between; gap: 3px; }
-#boss-health { flex: none; }
-.boss-bar { height: 4px; margin-top: 3px; background: #4b293b; box-shadow: 0 0 0 1px #ad61748a; }
-.boss-bar > div { height: 100%; background: linear-gradient(90deg, #ff627a, #ffb381); transform-origin: left; }
+#boss i { color: #ff927d; }
+#boss:not([hidden]) + .route-track .route-fill { background: #ff927d; }
 .alert {
   position: absolute;
   inset: 44% 0 auto;
@@ -439,22 +439,17 @@ canvas {
 }
 @container (max-width: 600px) {
   .flight-bar {
-    grid-template-columns: minmax(0, 1fr) minmax(84px, 1.2fr) minmax(0, 0.8fr) 44px;
-    gap: 8px;
-    padding-inline: 8px;
-    font-size: 11px;
+    grid-template-areas:
+      "level level life pause"
+      "route score score pause";
+    grid-template-columns: max-content 1fr max-content 44px;
+    grid-template-rows: 1fr 1fr;
+    gap: 0 8px;
+    padding: 3px 8px;
   }
-  .flight-location {
-    display: grid;
-    grid-template-columns: minmax(0, max-content) max-content;
-    justify-content: start;
-    gap: 2px 6px;
-  }
-  .sector-label { grid-column: 1 / -1; font-size: 11px; }
-  .route { gap: 3px; font-size: 11px; }
-  .score b { font-size: 14px; }
-  .pause { padding: 0; }
-  .pause-label { display: none; }
+  .flight-bar .life { justify-self: end; }
+  .route { width: 5em; gap: 2px; justify-items: start; }
+  .score { font-size: 1em; }
 }
 @media (max-width: 767px), (hover: none) and (pointer: coarse) and (max-width: 1200px) {
   .hangar {
@@ -471,18 +466,7 @@ canvas {
     left: auto;
     justify-self: center;
     width: min(var(--safe-width), max(290px, var(--field-width)));
-    grid-template-columns: minmax(0, 1fr) minmax(74px, 1fr) minmax(0, 0.7fr) 44px;
-    gap: 8px;
-    padding-inline: 8px;
-    font-size: 11px;
   }
-  .flight-location { display: flex; gap: 7px; }
-  .sector-label, .pause-label { display: none; }
-  #level { max-width: 9ch; }
-  .score > span { position: absolute; clip-path: inset(50%); }
-  .score b { max-width: 8ch; font-size: 13px; }
-  .route { gap: 3px; font-size: 10px; }
-  .pause { padding: 0; }
   .field-window { position: relative; top: 0; height: 100%; }
 }
 @media (hover: none) and (pointer: coarse) {

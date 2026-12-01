@@ -90,8 +90,9 @@ export function createMediumAttack(enemy, tier, serial) {
   const type = enemy.type;
   if (type === 'gunboat') {
     const side = (enemy.remix === 1 ? Math.floor(serial / 2) : serial) % 2 ? 1 : -1;
-    return { shape: 'line', count: tier.lines, x: side * 5, angle: enemy.remix === 2 ? side * 15 : 0,
-      label: '舷炮', side, color: 0 };
+    const scale = ENEMIES.gunboat.scale;
+    return { shape: 'line', count: tier.lines, x: side * 5 * scale, y: -4.38 * scale,
+      angle: enemy.remix === 2 ? side * 15 : 0, label: '舷炮', side, color: 0, charged: true };
   }
   if (type === 'ringguard') {
     const step = 360 / tier.ring;
