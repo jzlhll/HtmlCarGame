@@ -86,7 +86,11 @@ func validate(data: Dictionary) -> bool:
 	var wallet: Variant = data.get("wallet")
 	if not wallet is Dictionary or not _integer(wallet.get("coins")) or not _integer(wallet.get("ammo")):
 		return false
+	if not _integer(data.get("last_supply_day", 0), 0, 99991231):
+		return false
 	if not data.get("selected_net_id", "") is String:
+		return false
+	if not NetDefinition.SHAPE_NAMES.has(data.get("selected_net_shape", NetDefinition.ROUND)):
 		return false
 	var entries: Variant = data.get("inventory")
 	if not entries is Array or entries.size() > 256:
@@ -131,6 +135,8 @@ func validate(data: Dictionary) -> bool:
 		if ids.has(str(fish.id)) or int(fish.id) >= int(snap.next_id):
 			return false
 		ids[str(fish.id)] = true
+		if not fish.get("tidal", false) is bool:
+			return false
 		for key: String in ["position", "origin"]:
 			if not _vector(fish.get(key)):
 				return false
@@ -150,6 +156,8 @@ func validate(data: Dictionary) -> bool:
 		var net: Variant = shot.get("net")
 		if not net is Dictionary or net.get("id", "") not in GameCatalog.NET_IDS:
 			return false
+		if not NetDefinition.SHAPE_NAMES.has(net.get("shape", NetDefinition.ROUND)):
+			return false
 		if not _number(net.get("radius"), 1, 500) or not _number(net.get("probability_factor"), 0, 100):
 			return false
 		if not _integer(net.get("coin_cost")) or not _integer(net.get("ammo_cost"), 1) or not net.get("color") is String or not Color.html_is_valid(net.color):
@@ -162,4 +170,4 @@ func validate(data: Dictionary) -> bool:
 	for key: String in ["school", "medium", "large", "shark", "bonus", "warning", "reward"]:
 		if not _number(director.get(key), 0, 10000):
 			return false
-	return true
+	return _number(director.get("tide", SpawnDirector.FIRST_TIDE), 0, 10000)

@@ -2,6 +2,7 @@ class_name ShotSystem
 extends Node2D
 
 const WATER: Rect2 = Rect2(40, 102, 1520, 664)
+var water: Rect2 = WATER
 var shots: Array[Dictionary] = []
 
 func launch(id: int, start: Vector2, direction: Vector2, net: Dictionary) -> void:
@@ -37,20 +38,22 @@ func simulate(delta: float, fishes: Array[FishActor], resolve: Callable) -> void
 		var impact: bool = nearest <= 1.0
 		if impact:
 			end = start.lerp(end, nearest)
-		elif not WATER.has_point(end):
+		elif not water.has_point(end):
 			# 取本步与水面边界的交点，不能让炮弹穿越操作栏。
 			var ratio: float = 1.0
-			if end.x < WATER.position.x:
-				ratio = minf(ratio, (WATER.position.x - start.x) / (end.x - start.x))
-			if end.x > WATER.end.x:
-				ratio = minf(ratio, (WATER.end.x - start.x) / (end.x - start.x))
-			if end.y < WATER.position.y:
-				ratio = minf(ratio, (WATER.position.y - start.y) / (end.y - start.y))
-			if end.y > WATER.end.y:
-				ratio = minf(ratio, (WATER.end.y - start.y) / (end.y - start.y))
+			if end.x < water.position.x:
+				ratio = minf(ratio, (water.position.x - start.x) / (end.x - start.x))
+			if end.x > water.end.x:
+				ratio = minf(ratio, (water.end.x - start.x) / (end.x - start.x))
+			if end.y < water.position.y:
+				ratio = minf(ratio, (water.position.y - start.y) / (end.y - start.y))
+			if end.y > water.end.y:
+				ratio = minf(ratio, (water.end.y - start.y) / (end.y - start.y))
 			end = start.lerp(end, clampf(ratio, 0, 1))
 			impact = true
 		if impact or float(shot.life) <= 0:
+			# 张网朝向取自这发炮弹的弹道，读档后也使用同一方向。
+			shot.net["angle"] = direction.angle()
 			resolve.call(end, shot.net)
 		else:
 			shot.position = [end.x, end.y]

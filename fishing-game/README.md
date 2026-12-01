@@ -1,12 +1,13 @@
 # 潮汐渔场
 
-Godot 4.5.1 原生离线捕鱼游戏，使用类型化 GDScript 与 Compatibility 渲染。当前实现 macOS 与 Android 共用玩法；macOS 提供独立 Universal 应用，Android 提供触摸适配与导出预设。iOS、Windows 仅保留共享代码可复用性。
+Godot 4.5.1 原生离线捕鱼游戏，使用类型化 GDScript 与 Compatibility 渲染。macOS 与 Android 从同一份场景、脚本和素材导出，各设备独立保存进度。
 
 ## 启动
 
 - 安装版位于 `/Applications/潮汐渔场.app`；构建包位于 `exports/macos/潮汐渔场.app`，压缩包为同目录下的 `潮汐渔场-macOS.zip`。导出目录不提交版本控制。
 - 开发运行：双击 `tools/run-macos.command`，或在 Godot 4.5.1 中导入 `project.godot`。
 - 重新签名打包：运行 `tools/export-macos.command`；打包并安装使用 `tools/install-macos.command`，已有最新签名构建时可追加 `--skip-build`。项目使用同版本官方 `macos.zip` 模板，下载脚本及校验信息见 [运行与平台.md](docs/技术/运行与平台.md)。
+- Android 调试版使用 [export-android.command](tools/export-android.command) 导出。首次使用需配置 Godot 4.5.1 官方导出模板、JDK 和 Android SDK。脚本生成 `exports/android/tidal-fishing.apk`，适用于 arm64 手机和平板。具体步骤见 [运行与平台.md](docs/技术/运行与平台.md#android-导出与安装)。
 
 首次从其他机器检出时，需将官方 Godot 4.5.1 macOS 编辑器解压到 `.tools/Godot.app`，也可设置 `GODOT_BIN` 指向该版本可执行文件。本工程没有第三方 Godot 插件或联网依赖。
 
@@ -14,9 +15,9 @@ Godot 4.5.1 原生离线捕鱼游戏，使用类型化 GDScript 与 Compatibilit
 
 - macOS 默认最大化打开，支持还原窗口。左右方向键转炮，按住任一 Shift 连发；鼠标只操作界面。Esc 暂停／继续，失焦自动暂停，继续后重新按键。
 - Android：点击有效海面，炮弹从炮口发射；多指、UI 点击及冷却期点击不额外发射。横屏，后台暂停，返回键控制鱼篓／暂停。
-- 六档渔网从破网逐步提升到龙绡网，全部可选，切换免费；每炮消耗一发弹药和卡片显示的金币。没有瞄准线或范围预览。
+- 点击左下角的渔网，顶部选团网或长网，下方选档位。团网适合聚拢的鱼群，长网沿炮弹方向展开，适合沿弹道排成一列的鱼。同档两种撒法的每炮价格相同，切换免费，从下一发生效。
 - 普通渔获进入鱼篓，支持按鱼种出售和全部出售；鱼篓打开时海面继续游动。
-- 免费补给每次提供 1,000 弹药与 5,000 金币，可以反复领取。
+- 每日补给按设备本地日期领取，每天一次，提供 1,000 弹药和 5,000 金币。
 
 ## 已实现玩法
 
@@ -27,7 +28,7 @@ Godot 4.5.1 原生离线捕鱼游戏，使用类型化 GDScript 与 Compatibilit
 - 新档 50,000 金币、10,000 弹药；钱包、渔获冻结单价、设置、随机状态、在途炮弹、刷新与事件时钟持久化。正式档、备份、临时档校验，保存失败暂停交易并可重试；损坏档不静默清空。
 - 主音量、音效开关、减少闪光、画质选择、暂停、补给、鱼篓、中文字体和原创合成音效。
 
-数值仍为首轮调参基线，平台与验证范围见 [运行与平台.md](docs/技术/运行与平台.md)。Android 暂未进行构建及设备验证。macOS 沿用 SimplePaint 的固定 `PasteHub Local Signing` 本机证书，由 `.local-signing.json` 固定证书指纹，不退回 ad-hoc 签名；当前未配置 Apple 公证。
+数值仍为首轮调参基线，平台与验证范围见 [运行与平台.md](docs/技术/运行与平台.md)。Android 调试版已在 V2564A 上验证 3168×1440 横屏全屏显示。macOS 沿用 SimplePaint 的固定 `PasteHub Local Signing` 本机证书，由 `.local-signing.json` 固定证书指纹，不退回 ad-hoc 签名；当前未配置 Apple 公证。
 
 ## 工程入口
 

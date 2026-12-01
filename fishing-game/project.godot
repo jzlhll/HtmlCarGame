@@ -16,6 +16,8 @@ window/size/window_height_override=1080
 window/size/mode.macos=2
 window/stretch/mode="canvas_items"
 window/stretch/aspect="keep"
+window/stretch/aspect.android="expand"
+window/size/mode.android=3
 window/handheld/orientation=0
 
 [rendering]
