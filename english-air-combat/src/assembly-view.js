@@ -1,7 +1,7 @@
 import { ASSEMBLY } from './config.js';
 import { AssemblyDrag } from './assembly-drag.js';
 import { AssemblyFlight } from './assembly-flight.js';
-import { evilSprite,machineSprite,salvageSprite,novaSprite } from './assembly-art.js';
+import { evilSprite,machineSprite,salvageSprite,salvagePreviews,novaSprite } from './assembly-art.js';
 const escape=value=>String(value).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const time=seconds=>{const value=Math.ceil(seconds);return String(Math.floor(value/60)).padStart(2,'0')+':'+String(value%60).padStart(2,'0');};
 
@@ -27,7 +27,7 @@ export class AssemblyView {
       if(stage===1)return '<section class="assembly-round" data-round-index="'+index+'" hidden><div class="nova-board"><div class="nova-backdrop" aria-hidden="true">'+novaSprite(content.sceneSeed,content.hue)+'</div><div class="nova-scroll"><div class="nova-field" aria-label="拖拽碎片到中文释义拼词">'+content.fragments.map((item,part)=>'<button class="metal-fragment nova-fragment" data-puzzle="fragment" data-id="'+escape(item.id)+'" aria-label="拖动碎片 '+escape(item.text)+'">'+salvageSprite(part)+'<span class="fragment-label" lang="en">'+escape(item.text)+'</span></button>').join('')+content.meanings.map(entry=>'<section class="recovery-unit" data-puzzle="meaning" role="group" data-id="'+escape(entry.id)+'" aria-label="'+escape(entry.meaning)+'"><div class="collector-heading"><span class="collector-meaning">'+escape(entry.meaning)+'</span></div><div class="collector-answer" data-empty="true"><span class="drop-marker" hidden aria-hidden="true"></span></div></section>').join('')+'</div></div></div></section>';
       return '<section class="assembly-round" data-round-index="'+index+'" hidden><div class="escort-board"><div class="enemy-scroll"><div class="enemy-sky" aria-label="十二架邪恶飞机">'+content.enemies.map(enemy=>'<button class="evil-plane" data-puzzle="enemy" data-id="'+escape(enemy.id)+'">'+evilSprite(enemy.skin)+'<span class="enemy-word" lang="en">'+escape(enemy.text)+'</span><span class="attached-meaning"></span></button>').join('')+'</div></div><div class="cannon-dock"><button class="meaning-cannon" data-puzzle="fire" aria-label="炮弹机，点击发射中文释义"><span class="ammo-caption"></span><span class="cannon-pivot">'+machineSprite(true)+'</span></button></div><svg class="aim-guide" aria-hidden="true"><line/></svg><span class="meaning-shell" hidden></span></div></section>';
     });
-    this.root.innerHTML='<header class="assembly-heading"><h2 id="assembly-title"></h2><div class="assembly-clock">'+(this.wingMarkup||'')+'<strong role="timer" id="assembly-timer"></strong></div></header>'+panels.join('')+'<div class="metal-fragment nova-drag-ghost" hidden aria-hidden="true">'+salvageSprite(0)+'<span class="fragment-label" lang="en"></span></div><footer class="assembly-footer"><div><span id="assembly-selection" aria-live="polite"></span><button class="text-button" data-puzzle="clear">清空拼接</button></div><button class="primary-button" data-puzzle="submit" id="assembly-submit">提交验证</button></footer>';
+    this.root.innerHTML='<header class="assembly-heading"><h2 id="assembly-title"></h2><div class="assembly-clock">'+(this.wingMarkup||'')+'<strong role="timer" id="assembly-timer"></strong></div></header>'+panels.join('')+'<div class="metal-fragment nova-drag-ghost" hidden aria-hidden="true">'+salvagePreviews()+'<span class="fragment-label" lang="en"></span></div><footer class="assembly-footer"><div><span id="assembly-selection" aria-live="polite"></span><button class="text-button" data-puzzle="clear">清空拼接</button></div><button class="primary-button" data-puzzle="submit" id="assembly-submit">提交验证</button></footer>';
     this.views=[...this.root.querySelectorAll('.assembly-round')].map(element=>({element,fragments:[...element.querySelectorAll('.nova-fragment')],collectors:[...element.querySelectorAll('.recovery-unit')],enemies:[...element.querySelectorAll('.evil-plane')]}));
     for(const field of this.root.querySelectorAll('.nova-scroll,.enemy-scroll,.enemy-sky'))this.observer.observe(field);
     this.flight.prepare();
@@ -73,6 +73,7 @@ export class AssemblyView {
       }
       const cannon=this.activeView.element.querySelector('.meaning-cannon');
       if(cannon){
+        cannon.classList.toggle('locked',!!round.pending||!!round.shot);
         const ammo=round.shot?.meaning||round.ammunition;cannon.disabled=intro||!!round.shot||!ammo;cannon.querySelector('.ammo-caption').textContent=ammo?.meaning||'';
         this.activeView.element.querySelector('.meaning-shell').textContent=round.shot?.meaning.meaning||'';
       }

@@ -119,13 +119,13 @@ export function* assetTasks(settings){
     if(i%128===127)yield;
   }
   const sphere=yield* sphereData(settings.geometry.sphere),aircraftSphere=yield* sphereData(settings.geometry.aircraftSphere);
-  const hull=[],hullNormals=[];
-  const triangle=(a,b,c)=>{
+  const hull=[],hullNormals=[],hullColors=[];
+  const triangle=(a,b,c,color=[.66,.80,.91])=>{
     const ab=b.map((value,i)=>value-a[i]),ac=c.map((value,i)=>value-a[i]);
     const normal=[ab[1]*ac[2]-ab[2]*ac[1],ab[2]*ac[0]-ab[0]*ac[2],ab[0]*ac[1]-ab[1]*ac[0]];
     const length=Math.hypot(...normal);
     hull.push(...a,...b,...c);
-    for(let i=0;i<3;i++)hullNormals.push(...normal.map(value=>value/length));
+    for(let i=0;i<3;i++){hullNormals.push(...normal.map(value=>value/length));hullColors.push(...color);}
   };
   // 截面从机鼻排到机尾，沿机背和腹部的折线合成闭合机身。
   const sections=[[49,1.5,2,1],[29,8,8,4],[4,14,10,6],[-24,14,9,6],[-46,9,4,3]];
@@ -146,19 +146,33 @@ export function* assetTasks(settings){
     const tail=rings[rings.length-1];
     triangle(tail[0],tail[j+1],tail[j]);
   }
-  // 翼根抬高，外缘下折；左右镜像时同步反转绕序。
-  const wing=(sign,outline,ridge,keel)=>{
-    const point=([x,y,z])=>[sign*x,y,z];
-    const face=(a,b,c)=>sign>0?triangle(point(a),point(b),point(c)):triangle(point(a),point(c),point(b));
-    for(let i=0;i<outline.length;i++){
-      const a=outline[i],b=outline[(i+1)%outline.length];
-      face(ridge,b,a);
-      face(keel,a,b);
+  // 每根飞羽有独立的羽轴、亮面和背面，翼尖之间留出能看见星空的间隙。
+  const ivory=[.93,.93,.79],ice=[.28,.69,.85],amber=[.98,.54,.10],shadow=[.13,.28,.42];
+  const feathers=[
+    [31,19,112,54,10],[37,12,113,30,10],[38,6,108,6,10],
+    [34,1,97,-16,10],[29,-4,82,-33,9],[21,-9,61,-45,8]
+  ];
+  for(const side of [-1,1]){
+    const face=(a,b,c,color)=>{
+      const points=[a,b,c].map(([x,y,z])=>[side*x,y,z]);
+      if((b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0])<0)points.reverse();
+      if(side<0)points.reverse();
+      triangle(...points,color);
+    };
+    for(const [x,y,tx,ty,width] of feathers){
+      const dx=tx-x,dy=ty-y,len=Math.hypot(dx,dy),nx=-dy/len,ny=dx/len;
+      const root=[x,y,3],tip=[tx,ty,6],mid=[x+dx*.49,y+dy*.49+6,9];
+      const upper=[mid[0]+nx*width,mid[1]+ny*width,5],lower=[mid[0]-nx*width,mid[1]-ny*width,1];
+      const quill=[x+dx*.78+nx*2,y+dy*.78+ny*2+2,8];
+      const lip=[quill[0]+nx*width*.42,quill[1]+ny*width*.42,6];
+      face(root,upper,mid,ivory);face(mid,upper,lip,ivory);face(mid,lip,quill,ivory);
+      face(quill,lip,tip,ivory);face(root,mid,lower,shadow);face(mid,quill,lower,ice);
+      face(quill,tip,lower,ice);
     }
-  };
-  for(const sign of [-1,1]){
-    wing(sign,[[8,14,1],[53,-17,1],[55,-28,0],[31,-22,0],[9,-17,1]],[25,-8,6],[24,-13,-4]);
-    wing(sign,[[7,-27,2],[24,-45,5],[25,-51,4],[8,-44,1]],[14,-40,8],[14,-41,-2]);
+    const shoulder=[10,13,8],joint=[39,30,11],elbow=[54,25,10],back=[25,-9,6],ridge=[32,16,17];
+    face(shoulder,joint,ridge,amber);face(joint,elbow,ridge,ivory);
+    face(elbow,back,ridge,amber);face(back,shoulder,ridge,shadow);
+    face([6,-24,4],[17,-18,5],[33,-48,7],ice);
   }
   yield;
   const pixels=[],palettes=[[134,124,112],[209,162,87],[43,131,168],[184,81,53],[192,148,111],[206,177,124],[115,196,200],[60,100,185],[151,139,153]];
@@ -218,9 +232,9 @@ export function* assetTasks(settings){
   }
   carrierBox(.445,.31,.77,.055,.012,.065,3);
   const carrier={positions:new Float32Array(carrierPositions),normals:new Float32Array(carrierNormals),colors:new Float32Array(carrierColors)};
-  return {stars,galaxy,constellations,carrier,sphere,aircraftSphere,ship:{positions:new Float32Array(hull),normals:new Float32Array(hullNormals)},pixels,plan};
+  return {stars,galaxy,constellations,carrier,sphere,aircraftSphere,ship:{positions:new Float32Array(hull),normals:new Float32Array(hullNormals),colors:new Float32Array(hullColors)},pixels,plan};
 }
 if(typeof WorkerGlobalScope!=='undefined'&&self instanceof WorkerGlobalScope)self.onmessage=event=>{
-  try{const data=generateAssets(event.data),transfer=[data.carrier.positions.buffer,data.carrier.normals.buffer,data.carrier.colors.buffer,data.stars.buffer,data.galaxy.buffer,...[data.sphere,data.aircraftSphere].flatMap(model=>[model.positions.buffer,model.normals.buffer,model.uvs.buffer,model.indices.buffer]),data.ship.positions.buffer,data.ship.normals.buffer,...data.pixels.map(p=>p.buffer),...data.constellations.flatMap(chart=>[chart.positions.buffer,chart.sizes.buffer,chart.lines.buffer])];self.postMessage({data},transfer);}
+  try{const data=generateAssets(event.data),transfer=[data.carrier.positions.buffer,data.carrier.normals.buffer,data.carrier.colors.buffer,data.stars.buffer,data.galaxy.buffer,...[data.sphere,data.aircraftSphere].flatMap(model=>[model.positions.buffer,model.normals.buffer,model.uvs.buffer,model.indices.buffer]),data.ship.positions.buffer,data.ship.normals.buffer,data.ship.colors.buffer,...data.pixels.map(p=>p.buffer),...data.constellations.flatMap(chart=>[chart.positions.buffer,chart.sizes.buffer,chart.lines.buffer])];self.postMessage({data},transfer);}
   catch(error){self.postMessage({error:String(error)});}
 };

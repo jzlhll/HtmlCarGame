@@ -1,3 +1,4 @@
+import { fleetArt } from './fleet-art.js';
 import { deepChapters } from './campaign.js';
 // 六关组成一段航线；站点按通关数定位，重玩同一关仍停靠原站。
 export const ROUTE_LENGTH = 6;
@@ -32,33 +33,25 @@ export function stationWord(level) {
   return words?.[(level-1)%ROUTE_LENGTH];
 }
 export const craft = [
-  {id:'crescent', name:'月牙', level:3, hull:'M32 6 Q36 10 38 29 Q48 41 59 21 Q62 48 39 49 L37 57 L27 57 L25 49 Q2 48 5 21 Q16 41 26 29 Q28 10 32 6Z',
-    panel:'M8 30Q14 44 25 38Q17 48 10 42Z',
+  {id:'crescent', name:'月牙', level:3, hull:'M8 16Q3 61 48 70Q93 61 88 16Q75 48 55 46L48 36 41 46Q21 48 8 16Z',
     clue:'Meet me under the bridge.', targets:['灯塔','桥梁','车站'], answer:1},
-  {id:'swift', name:'雨燕', level:5, hull:'M32 3 L38 27 L61 47 L59 52 L38 43 L42 58 L32 53 L22 58 L26 43 L5 52 L3 47 L26 27Z',
-    panel:'M6 47 26 30 21 39Z M15 46 25 39 23 43Z',
+  {id:'swift', name:'雨燕', level:5, hull:'M48 3 55 42 86 79 59 66 57 80 49 70 39 86 40 62 10 76 39 39Z',
     clue:'My plane is beside the lighthouse.', targets:['港口','隧道','灯塔'], answer:2},
-  {id:'manta', name:'星鳐', level:6, hull:'M32 9 Q41 20 46 25 L61 37 L62 51 Q49 46 37 45 L34 60 L30 60 L27 45 Q15 46 2 51 L3 37 L18 25 Q23 20 32 9Z',
-    panel:'M5 38 22 26 16 38 5 47Z',
+  {id:'manta', name:'星鳐', level:6, hull:'M48 14Q58 14 69 29Q83 39 94 39L82 58Q65 60 57 70L50 83 44 70Q31 61 14 64L2 40Q16 36 27 25Q39 14 48 14Z',
     clue:'Find me at the railway station.', targets:['车站','桥梁','机场'], answer:0},
-  {id:'kestrel', name:'红隼', level:12, hull:'M32 4 38 26 58 19 49 36 43 39 46 54 32 48 18 54 21 39 15 36 6 19 26 26Z',
-    panel:'M10 23 25 29 20 32Z M15 30 22 33 20 36Z',
+  {id:'kestrel', name:'红隼', level:12, hull:'M16 16 29 23 31 50 40 45 48 25 56 45 65 50 67 23 80 16 85 30 76 74 63 85 64 64 51 59 48 68 45 59 32 64 33 85 20 74 11 30Z',
     clue:'I landed near the tunnel.', targets:['桥梁','隧道','机场'], answer:1,
     request:{clue:'My tank is empty. Bring me some fuel.',targets:['送水','送燃料','开灯'],answer:1}},
-  {id:'hammer', name:'锤头', level:18, hull:'M20 6 44 6 46 15 36 18 39 33 58 38 57 48 38 44 37 57 27 57 26 44 7 48 6 38 25 33 28 18 18 15Z',
-    panel:'M21 9H30L27 14H20Z M9 39 24 35 23 40 9 44Z',
+  {id:'hammer', name:'锤头', level:18, hull:'M7 16 18 8 78 8 89 16 84 36 60 39 60 53 68 58 68 77 58 86 38 86 28 77 28 58 36 53 36 39 12 36Z',
     clue:'Meet the repair ship at the port.', targets:['车站','机场','港口'], answer:2,
     request:{clue:'The radio is broken. Bring the spare radio.',targets:['取备用电台','送燃料','打开舱门'],answer:0}},
-  {id:'petrel', name:'海燕', level:24, hull:'M32 4 39 25 54 19 60 8 59 35 40 43 36 54 28 54 24 43 5 35 4 8 10 19 25 25Z',
-    panel:'M7 16 12 24 23 28 16 33 8 30Z',
+  {id:'petrel', name:'海燕', level:24, hull:'M46 17 54 22 57 36 74 29 89 33 92 47 80 58 60 55 55 64 54 78 64 85 53 86 48 81 42 87 31 86 41 77 39 56 18 60 4 51 6 36 16 27 36 36Z',
     clue:'Find the airport beyond the bridge.', targets:['机场','桥梁','港口'], answer:0,
     request:{clue:'It is too dark to land. Turn on the runway lights.',targets:['关舱门','启动电台','打开跑道灯'],answer:2}},
-  {id:'beetle', name:'金甲', level:30, hull:'M32 5Q49 9 50 26L59 33 56 49 43 46 41 56 23 56 21 46 8 49 5 33 14 26Q15 9 32 5Z',
-    panel:'M16 26Q18 13 26 11L23 31 15 39 9 36Z',
+  {id:'beetle', name:'金甲', level:30, hull:'M43 20 44 9 48 3 52 9 53 20Q72 19 82 44L90 51 86 66 77 71Q69 88 50 87Q29 88 18 69L9 66 6 51 14 43Q24 21 43 20Z',
     clue:'The boxes are at the station next to the port.', targets:['隧道','车站','港口'], answer:1,
     request:{clue:'Leave the empty boxes. Load the box marked food.',targets:['装空箱','装工具箱','装食品箱'],answer:2}},
-  {id:'albatross', name:'信天翁', level:36, hull:'M32 2 37 25 62 31 62 38 39 36 38 48 45 53 44 58 32 54 20 58 19 53 26 48 25 36 2 38 2 31 27 25Z',
-    panel:'M4 32 23 28 23 32 5 35Z M22 52 26 50 25 54 22 55Z',
+  {id:'albatross', name:'信天翁', level:36, hull:'M48 13 53 29 57 38 88 27 95 37 85 46 57 57 53 74 69 70 65 81 50 86 32 83 27 75 43 73 39 56 11 47 1 38 9 30 39 38Z',
     clue:'Follow the coast to the lighthouse. I will wait there.', targets:['港口','机场','灯塔'], answer:2,
     request:{clue:'The radio works again. Send our position to the crew.',targets:['发送位置','关闭电台','打开舱门'],answer:0}},
 ];
@@ -123,15 +116,6 @@ export function fitFinish(state,item) {
   state[item.slot] = item.id;
 }
 export function shipArt(ship, state) {
-  const color = id => finishes.find(item => item.id === id).color;
-  return `<svg class="wing-art" viewBox="0 0 64 80" aria-hidden="true">
-    <path d="M26 49Q23 64 32 78Q41 64 38 49Z" fill="${color(state.trail)}"/>
-    <path d="M29 51 32 69 35 51Z" fill="#f3ffff"/>
-    <path d="${ship.hull}" fill="${color(state.paint)}" stroke="#24455e" stroke-width="1.8" stroke-linejoin="round"/>
-    <path d="${ship.panel}" fill="#f5ffff" opacity=".88"/>
-    <path d="${ship.panel}" transform="translate(64) scale(-1 1)" fill="#365a76" opacity=".82"/>
-    <path d="M32 13Q40 25 36 36L32 40 28 36Q24 25 32 13Z" fill="#214459" stroke="#e6fffb" stroke-width="1.3"/>
-    <path d="M31 17Q27 24 29 29L33 22Z" fill="#93f3ec"/>
-    <path d="m32 41 4 5-4 5-4-5Z" fill="#31536a"/>
-  </svg>`;
+  const color=id=>finishes.find(item=>item.id===id).color;
+  return fleetArt(ship,color(state.paint),color(state.trail));
 }

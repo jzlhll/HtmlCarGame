@@ -108,6 +108,8 @@ export class AssemblyDrag {
     if(!drag.moved&&Math.hypot(drag.x-drag.startX,drag.y-drag.startY)<ASSEMBLY.drag.threshold)return;
     if(!drag.moved){
       drag.moved=true;drag.node.classList.add('drag-source');const ghost=this.root.querySelector('.nova-drag-ghost');ghost.querySelector('.fragment-label').textContent=drag.node.querySelector('.fragment-label').textContent;
+      const variant=drag.node.querySelector('.fragment-rock').dataset.variant;
+      for(const art of ghost.querySelectorAll('.fragment-rock'))art.hidden=art.dataset.variant!==variant;
       ghost.style.width=drag.width+'px';ghost.style.height=drag.height+'px';ghost.style.fontSize=getComputedStyle(drag.node).fontSize;ghost.hidden=false;this.frame=requestAnimationFrame(time=>this.tick(time));
     }
     this.preview();

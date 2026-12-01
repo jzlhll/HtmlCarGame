@@ -54,6 +54,9 @@
 
 .boss-card .cell-dots i.lit{background:#c5a2f7;border-top-color:#e8d5ff}.boss-card[data-state="success"]{background:#123c31ee}
 #failure-count{display:flex;flex-wrap:wrap;gap:4px 12px;max-width:240px;font-size:13px;color:#ddb7a6;margin-top:10px}#failure-count>span{white-space:nowrap}
+.loot-emblem{width:1.35em;height:1.35em;vertical-align:middle}
+.collection-fly svg{display:block;width:34px;height:34px}
+.star-node:not(.charted) .station-building{opacity:.66}
 .collection-inventory{font-size:13px;gap:14px!important;color:#c2cfdb}.collection-inventory>span:first-child{color:#f2a1ac}.collection-inventory>span:nth-child(2){color:#f4cf7c}.collection-inventory b{font:14px ui-monospace,monospace}
 .supply-box{position:absolute;width:62px;height:62px;filter:drop-shadow(0 4px 6px #001b0da0) drop-shadow(0 0 8px #69f5a247);z-index:6}.supply-box svg{display:block;width:100%;height:100%}.collection-fly{position:absolute;z-index:12;font-size:24px;filter:drop-shadow(0 0 8px #fff5)}.collection-fly[data-kind="heart"]{color:#f37d96}.collection-fly[data-kind="star"]{color:#ffcf5b}.collection-fly[data-kind="shell"]{color:#dfd2b3}
 .preview-window{overflow:hidden;touch-action:pan-y;border:1px solid var(--line);border-radius:10px;margin-top:18px}.preview-track{display:flex;transition:transform .25s ease}.preview-card{min-width:100%;padding:34px 20px;text-align:center;background:linear-gradient(145deg,#fffbed,#e7f5ff 82%);color:#153955;user-select:none}.preview-card>strong{font:550 clamp(32px,4vw,46px) ui-monospace,monospace;display:block;margin:26px 0 18px;overflow-wrap:anywhere}.preview-card p{font-size:19px}.preview-dots{display:flex;gap:6px;justify-content:center;margin-top:18px;flex-wrap:wrap}.preview-dots button{width:8px;height:8px;padding:0;border:0;border-radius:50%;background:#425663}.preview-dots button.active{background:#a5ead8;box-shadow:0 0 8px #91e6d677}.page-counter{text-align:center;margin:8px!important;font-family:ui-monospace,monospace}.preview-controls,.history-pager{display:flex;align-items:center;justify-content:space-between;gap:14px}.pronounce,.history-pager button{background:#2e5379;border:1px solid #628b9255;border-radius:5px;color:#c9ede7;padding:8px 12px}.dialog-card[data-mode="history"],.dialog-card[data-mode="attempts"]{width:min(900px,100%)}.history-scroll{max-height:45vh;overflow:auto}.history-table{width:100%;border-collapse:separate;border-spacing:0;font-size:12px}.history-table thead{position:sticky;top:0;z-index:2;background:#2b476e}.history-table th{position:static;background:#2b476e;text-align:left;padding:12px 8px;white-space:nowrap}.history-table td{padding:11px 8px;border-bottom:1px solid var(--line);vertical-align:middle}.history-table td:first-child{min-width:160px}.word-detail{border:0;background:none;text-align:left;padding:0;color:#e5eeee;font-weight:550}.word-detail small{display:block;color:#8ba4b0;font-weight:400;margin-top:5px}.history-pager{margin:18px 0;font-size:11px}.history-pager button:disabled{opacity:.3;cursor:default}.stat-correct{color:#8ee1b0!important}.stat-wrong,.attempt-wrong{color:#f09d9d!important}.stat-incomplete,.attempt-incomplete{color:#e4bd83!important}.result-collections{color:#e4c79b!important}.review-heading{position:sticky;top:-38px;z-index:3;background:#142831;padding:12px 0;display:flex;justify-content:space-between;align-items:center;color:#f0cea0}.review-heading strong{font:26px ui-monospace,monospace}.review-focus{border:1px solid #7ea69477;background:#122c2c;padding:18px;text-align:center;margin-top:14px}.review-focus strong{display:block;font:550 33px ui-monospace,monospace;color:#b2efda}.review-focus span{display:block;margin-top:10px;font-size:17px}.review-focus small{display:block;margin-top:12px;color:#8aa9a4}.mistake-list{max-height:230px}.mistake-list li{grid-template-columns:1fr 1.25fr;line-height:1.8}.mistake-list span{font-size:11px}.mistake-list strong{font-weight:550}.dialog-card[data-mode="review"] .result-metrics{margin:14px 0;padding:12px 0}.dialog-card[data-mode="review"] h2{font-size:24px}
@@ -591,8 +594,10 @@ body:has(.assembly-mode:not([hidden])) .storage-notice{top:56px;bottom:auto;max-
 #assembly-mode .nova-fragment.pending .fragment-rock{opacity:.8}
 #assembly-mode .nova-fragment.pending .rock-art{filter:none}
 #assembly-mode .nova-fragment.pending .fragment-label{color:#f2f7ff}
-#assembly-mode .nova-fragment .fragment-label{font-size:inherit;line-height:1.25;white-space:normal;overflow-wrap:anywhere}
+#assembly-mode .nova-fragment .fragment-label{position:relative;isolation:isolate;text-shadow:0 1px 3px #102635,0 0 4px #102635;font-size:inherit;line-height:1.25;white-space:normal;overflow-wrap:anywhere}
 #assembly-mode .nova-fragment{z-index:3}
+#assembly-mode :is(.nova-fragment,.nova-drag-ghost) .fragment-label::before{content:"";position:absolute;inset:-1px -4px;z-index:-1;border-radius:5px;background:#122b44d4}
+#assembly-mode .nova-drag-ghost .fragment-label{position:relative;isolation:isolate}
 #assembly-mode .nova-fragment .fragment-label{opacity:var(--letter-reveal,1)}
 #assembly-mode .nova-fragment .rock-art{rotate:var(--birth-spin,0deg);height:80%;max-width:94%}
 #assembly-mode .nova-event{position:absolute;left:50%;top:44%;width:var(--nova-size,200px);height:var(--nova-size,200px);translate:-50% -50%;pointer-events:none;z-index:1;isolation:isolate}
@@ -600,6 +605,8 @@ body:has(.assembly-mode:not([hidden])) .storage-notice{top:56px;bottom:auto;max-
 #assembly-mode .nova-halo{position:absolute;inset:-12%;border-radius:50%;background:conic-gradient(from 20deg,transparent,#ffffff22 12%,transparent 19%,hsl(var(--planet-hue) 100% 76% / .8) 24%,transparent 30% 51%,#fff8 56%,transparent 64% 80%,hsl(var(--planet-hue) 100% 80% / .7) 86%,transparent 93%);mask-image:radial-gradient(circle,transparent 53%,#000 57%,#0009 59%,transparent 66%);opacity:calc(var(--charge,0) * var(--planet-alpha,1));transform:rotate(calc(var(--charge,0) * 125deg)) scale(calc(.92 + var(--charge,0) * .18))}
 #assembly-mode .nova-planet{position:absolute;inset:0;border-radius:50%;overflow:hidden;background:radial-gradient(ellipse at 28% 22%,hsl(var(--planet-hue) 85% 88%),transparent 42%),repeating-linear-gradient(23deg,transparent 0 15px,#18263b44 19px 24px,transparent 29px 36px),radial-gradient(circle at 32% 28%,hsl(var(--planet-hue) 72% 65%),hsl(var(--planet-hue) 65% 30%) 64%,#050c1a 91%);box-shadow:inset -22px -14px 30px #030c2699,inset 3px 2px 5px #fff9,0 0 18px hsl(var(--planet-hue) 95% 70% / .48);transform:scale(var(--planet-scale,1));opacity:var(--planet-alpha,1);will-change:transform,opacity}
 #assembly-mode .nova-fractures{position:absolute;inset:0;width:100%;height:100%;fill:none;stroke:#fff4c9;stroke-width:2;stroke-linejoin:round;stroke-linecap:round;filter:drop-shadow(0 0 3px #fff3bb) drop-shadow(0 0 7px hsl(var(--planet-hue) 100% 65%));opacity:var(--crack-alpha,0)}
+#assembly-mode .nova-orbits{position:absolute;inset:-22% -37%;width:174%;height:144%;pointer-events:none;transform:rotate(calc(var(--charge,0)*22deg + var(--burst,0)*38deg)) scale(calc(1 + var(--burst,0)*.85));opacity:calc(1 - var(--burst,0))}
+#assembly-mode[data-motion="still"] .nova-orbits{transform:none}
 #assembly-mode .nova-ejecta{position:absolute;inset:0;mix-blend-mode:screen}
 #assembly-mode .nova-spark{position:absolute;left:50%;top:50%;width:var(--length);height:2px;border-radius:50%;background:linear-gradient(90deg,transparent,hsl(calc(var(--planet-hue) + 45) 100% 80%),#fff4db);transform-origin:0 50%;transform:rotate(var(--angle)) translateX(calc(var(--nova-reach) * var(--travel) * var(--burst,0))) scaleX(calc(.5 + var(--burst,0) * 1.7));opacity:calc(var(--spark-alpha,0) * var(--fade));will-change:transform,opacity}
 #assembly-mode .nova-debris{position:absolute;left:50%;top:50%;width:var(--chip);height:calc(var(--chip) * .72);clip-path:polygon(0 22%,36% 0,100% 17%,79% 91%,22% 100%);background:linear-gradient(140deg,#fff5c9,hsl(var(--planet-hue) 80% 64%) 28%,hsl(var(--planet-hue) 65% 25%) 78%);transform:translate(calc(var(--dx) * var(--travel) * var(--nova-reach) * var(--burst,0)),calc(var(--dy) * var(--travel) * var(--nova-reach) * var(--burst,0))) rotate(calc(var(--spin) * var(--burst,0))) scale(calc(1 - var(--burst,0) * .68));opacity:calc(var(--debris-alpha,0) * var(--fade));will-change:transform,opacity}
@@ -635,19 +642,22 @@ body:has(.assembly-mode:not([hidden])) .storage-notice{top:56px;bottom:auto;max-
 #assembly-mode .enemy-sky{position:relative;min-height:100%;overflow:hidden}
 #assembly-mode .evil-plane{position:absolute;top:0;left:0;display:flex;flex-direction:column;align-items:center;justify-content:center;min-width:44px;min-height:44px;padding:3px 5px;gap:2px;border:0;border-radius:12px;background:none;color:#edf3fb;touch-action:manipulation;will-change:transform;transition:opacity .15s}
 #assembly-mode .evil-art{width:calc(var(--enemy-model-height,58.8px) * 120 / 84);height:var(--enemy-model-height,58.8px);flex-shrink:0;overflow:visible;filter:drop-shadow(0 3px 5px #020a1b)}
-#assembly-mode .skin-0{--enemy-body:#c84968;--enemy-edge:#ffd2b0}
-#assembly-mode .skin-1{--enemy-body:#855ac6;--enemy-edge:#e2c4ff}
-#assembly-mode .skin-2{--enemy-body:#258c93;--enemy-edge:#bbffe6}
 #assembly-mode .enemy-word{font:600 21px/1.2 ui-monospace,monospace;overflow-wrap:anywhere;max-width:100%;text-shadow:0 2px 5px #020a1b}
 #assembly-mode .evil-plane.aimed{outline:2px dashed #eac886;outline-offset:-2px;background:radial-gradient(ellipse,#89673a22,transparent 70%)}
 #assembly-mode .evil-plane.tagged{opacity:.35}
 #assembly-mode .attached-meaning{font-size:14px;line-height:1.3;max-width:100%;min-height:var(--attachment-height,0px);overflow-wrap:anywhere;color:#c3e7ed}
 #assembly-mode .attached-meaning:empty{display:block;visibility:hidden}
-#assembly-mode .cannon-dock{flex-shrink:0;height:88px;display:flex;justify-content:center;align-items:center;position:relative;z-index:4;border-top:1px solid #7d9bb32a}
+#assembly-mode .cannon-dock{flex-shrink:0;height:103px;display:flex;justify-content:center;align-items:center;position:relative;z-index:4;border-top:1px solid #7d9bb32a}
 #assembly-mode .meaning-cannon{position:relative;width:min(420px,96%);height:100%;background:none;border:0;color:#d8e9f2;display:flex;align-items:center;justify-content:space-between;flex-direction:column;padding:3px 5px;gap:3px}
 #assembly-mode .meaning-cannon:disabled{opacity:1;cursor:default}
 #assembly-mode .ammo-caption{font-size:18px;line-height:1.3;overflow-wrap:anywhere;text-align:center;z-index:1;text-shadow:0 1px 5px #050b17}
-#assembly-mode .cannon-pivot{position:absolute;bottom:14px;left:50%;translate:-50% 0;width:84px;height:56px;pointer-events:none}
+#assembly-mode .cannon-pivot{position:absolute;bottom:4px;left:50%;translate:-50% 0;width:110px;height:74px;pointer-events:none}
+#assembly-mode .meaning-cannon.locked .gate-left{transform:translateX(-7px) rotate(-8deg);transform-origin:64px 47px}
+#assembly-mode .meaning-cannon.locked .gate-right{transform:translateX(7px) rotate(8deg);transform-origin:76px 47px}
+#assembly-mode .gate-aperture{transform:scale(.48);transform-origin:70px 30px;opacity:.65}
+#assembly-mode .meaning-cannon.locked .gate-aperture{transform:scale(1.12);opacity:1}
+#assembly-mode .meaning-cannon.locked .gate-core{fill:#fff5a0;stroke:#ffca67}
+#assembly-mode[data-motion="running"] :is(.gate-left,.gate-right,.gate-aperture){transition:transform .22s ease-out}
 #assembly-mode .cannon-pivot .machine-art{width:100%;height:100%;transform:rotate(var(--aim-angle,0deg));transform-origin:50% 65%}
 #assembly-mode .aim-guide{position:absolute;inset:0;width:100%;height:100%;overflow:visible;pointer-events:none;z-index:2}
 #assembly-mode .aim-guide line{stroke:#e9c98b;stroke-width:1;stroke-dasharray:4 8;opacity:.4}
@@ -683,11 +693,21 @@ body:has(.assembly-mode:not([hidden])) .storage-notice{top:56px;bottom:auto;max-
 .signal-list{display:grid;gap:6px;margin-top:14px}
 .signal-locked{font-size:13px;padding:9px 12px;color:#a3b5bd}
 .voyage-heading h2{margin:0}
+.voyage-badge{width:58px;height:auto}
+.badge-cabinet{display:grid;grid-template-columns:repeat(auto-fit,minmax(76px,1fr));gap:9px;padding:0;list-style:none}
+.badge-cabinet li{display:grid;justify-items:center;gap:3px;color:var(--text);font-size:12px}
+.badge-cabinet .voyage-badge{width:40px}
 .hangar-fleet,.rescue-targets{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:18px 0}
 .hangar-ship{text-align:center;padding:10px 4px;background:linear-gradient(145deg,#385882,#2b4064);border:1px solid #6986ac;border-radius:12px}
 .wing-art{display:block;width:64px;height:auto;margin:auto}
 .hangar-ship h3{margin:5px 0 8px;font-size:16px}
-.hangar-ship.undiscovered .wing-art{filter:saturate(.3) brightness(.88)}
+.hangar-ship .wing-art{width:min(122px,100%);height:auto}
+.hangar-ship.undiscovered .wing-art{filter:saturate(.78)}
+@keyframes fleet-turn{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:no-preference){
+  .hangar-fleet.in-motion .fleet-rotor{animation:fleet-turn 6s linear infinite}
+  .hangar-fleet.in-motion .fleet-orbit{animation:fleet-turn 13s linear infinite}
+}
 .hangar-ship small,.finish-options small{font-size:11px;color:#c1cdd8}
 .hangar-ship button,.finish-options button,.signal-list button,.voyage-nav button,.voyage-paging button,.radio-controls button{min-height:44px;padding:7px 11px;justify-content:center}
 .finish-options{margin:12px 0 0;padding:0;border:0;display:flex;gap:6px;flex-wrap:wrap}
