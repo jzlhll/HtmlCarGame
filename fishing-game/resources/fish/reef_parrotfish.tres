@@ -1,0 +1,21 @@
+[gd_resource type="Resource" script_class="FishDefinition" load_steps=4 format=3]
+[ext_resource type="Script" path="res://scripts/gameplay/fish_definition.gd" id="1"]
+[ext_resource type="Texture2D" path="res://assets/art/ocean_fish.png" id="2"]
+[sub_resource type="AtlasTexture" id="FishTexture"]
+atlas = ExtResource("2")
+region = Rect2(19.0, 72.0, 606.0, 277.0)
+filter_clip = true
+
+[resource]
+script = ExtResource("1")
+id = "reef_parrotfish"
+display_name = "青颊鹦嘴鱼"
+reward_mode = "inventory"
+p_base = 0.14
+sale_value = 220
+length = 165.0
+collision_ratio = Vector2(0.36, 0.14)
+speed_range = Vector2(50, 80)
+texture = SubResource("FishTexture")
+group_range = Vector2i(1, 1)
+spawn_kind = "medium"

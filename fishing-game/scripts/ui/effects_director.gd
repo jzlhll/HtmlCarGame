@@ -16,15 +16,17 @@ var rng: RandomNumberGenerator = RandomNumberGenerator.new()
 var players: Array[AudioStreamPlayer] = []
 var sounds: Dictionary[String, AudioStreamWAV] = {}
 var font: Font = preload("res://resources/ui_font.tres")
-var basket_target: Vector2 = Vector2(1430, 812)
+var basket_target: Vector2
 var wallet_target: Vector2 = Vector2(1248, 50)
 var net_texture: Texture2D = preload("res://assets/art/cast_net.png")
 var net_pool: Array[Sprite2D] = []
 
 func _ready() -> void:
+	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	rng.randomize()
 	for index: int in range(12):
 		var sprite: Sprite2D = Sprite2D.new()
+		sprite.show_behind_parent = true
 		sprite.texture = net_texture
 		var material: ShaderMaterial = ShaderMaterial.new()
 		material.shader = preload("res://shaders/net.gdshader")
@@ -69,21 +71,24 @@ func open_net(center: Vector2, net: Dictionary) -> void:
 	nets.append({"sprite": sprite, "radius": float(net.radius), "age": 0.0})
 	sound("net")
 
-func capture_fish(fish: FishActor, net: Dictionary, bonus: bool = false) -> void:
+func capture_fish(fish: FishActor, net: Dictionary, multi_catch: bool, event_reward: int) -> void:
 	var start: Vector2 = fish.position
+	var bonus: bool = fish.definition.reward_mode == "bonus_direct"
 	captures.append({"fish": fish, "start": start, "rotation": fish.rotation, "age": 0.0, "bonus": bonus,
 		"net_texture": load(str(net.get("texture_path", "res://assets/art/cast_net.png"))) as Texture2D})
 	if bonus:
 		rain.append({"position": start, "age": 0.0, "batch": 0})
-		floating("星翼宝鲂  +3,600", start + Vector2(0, -80), Color("ffdc85"), 4.8)
-	else:
-		floating("%s · 收入鱼篓" % fish.definition.display_name, start + Vector2(0, -35), Color("b5f0db"))
-	sound("capture")
+		floating("+" + HudController.format_amount(event_reward), start + Vector2(0, -80), Color("ffdc85"), 4.8)
+	elif fish.definition.spawn_kind == "shark":
+		floating("深海巨鲨", start + Vector2(0, -70), Color("ffdc85"), 2.6)
+		sound("supply", 0.75)
+	elif not multi_catch:
+		floating(fish.definition.display_name, start + Vector2(0, -35), Color("b5f0db"))
 
 func sold(amount: int) -> void:
 	if amount <= 0:
 		return
-	floating("+%s 金币" % amount, Vector2(1180, 220), Color("ffe0a0"))
+	floating("+%s" % amount, Vector2(1180, 220), Color("ffe0a0"))
 	_emit_coins(Vector2(1220, 360), 14 if not low_quality else 6)
 	sound("coin")
 
@@ -123,15 +128,18 @@ func simulate(delta: float) -> void:
 		var duration: float = 4.8 if capture.bonus else 0.95
 		var t: float = clampf(float(capture.age) / duration, 0, 1)
 		if capture.bonus:
+			fish.starwing_aura.set_shader_parameter("event_time", fish.age + fish.phase + float(capture.age))
+			fish.starwing_aura.set_shader_parameter("calm", reduce_flash)
 			fish.position = capture.start + Vector2(0, sin(t * TAU * 2) * 7)
 			fish.modulate.a = 1.0 - smoothstep(0.8, 1.0, t)
+			fish.fish_material.set_shader_parameter("wing_open", 1.0 - smoothstep(0.0, 0.10, t) + smoothstep(0.72, 0.95, t))
 		else:
 			var travel: float = smoothstep(0.22, 1.0, t)
 			fish.position = (capture.start as Vector2).lerp(basket_target, travel) + Vector2(0, -sin(travel * PI) * 95)
 			fish.scale = Vector2(float(fish.direction), 1) * (1.0 - travel * 0.95)
 			fish.rotation = float(capture.rotation) + t * 0.7
 			fish.modulate.a = 1 - smoothstep(0.78, 1.0, t)
-		fish.fish_material.set_shader_parameter("swim_time", fish.age + float(capture.age) * 2)
+		fish.fish_material.set_shader_parameter("swim_time", fish.age + fish.phase + float(capture.age) * 2)
 		if t >= 1:
 			fish.state = FishActor.State.REMOVED
 			fish.queue_free()
@@ -158,6 +166,9 @@ func _draw() -> void:
 		if capture.bonus or not is_instance_valid(capture.fish):
 			continue
 		var fish: FishActor = capture.fish
+		if fish.definition.spawn_kind == "shark" and not reduce_flash:
+			var ripple: float = clampf(float(capture.age) / 0.8, 0, 1)
+			draw_arc(capture.start, lerpf(48, 165, ripple), 0, TAU, 48, Color(0.95, 0.77, 0.42, 0.75 * (1 - ripple)), 3, true)
 		var travel: float = smoothstep(0.22, 1, float(capture.age) / 0.95)
 		var size: Vector2 = Vector2(fish.definition.length * 1.3, fish.definition.length * 0.86) * (1 - travel * 0.95)
 		draw_set_transform(fish.position, fish.rotation)

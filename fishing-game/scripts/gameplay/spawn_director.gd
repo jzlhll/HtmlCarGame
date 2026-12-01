@@ -48,19 +48,20 @@ func simulate(delta: float, basket_open: bool, fishes: Array[FishActor], catalog
 		timers.shark = rng.randf_range(120, 180)
 		total += 1
 	if float(timers.school) <= 0 and schools.size() < 3 and total < 45 - reserved:
-		var fish: FishDefinition = catalog.fish[GameCatalog.FISH_IDS[rng.randi_range(0, 3)]]
+		var fish: FishDefinition = catalog.schooling_fish[rng.randi_range(0, catalog.schooling_fish.size() - 1)]
 		var count: int = mini(rng.randi_range(fish.group_range.x, fish.group_range.y), 59 - total - reserved)
 		spawn.call(fish, count, rng.randi_range(0, 3))
 		timers.school = rng.randf_range(7, 12)
 		total += count
 	if float(timers.medium) <= 0 and int(counts.medium) < 6 and total < 59 - reserved:
-		var fish: FishDefinition = catalog.fish[GameCatalog.FISH_IDS[rng.randi_range(4, 7)]]
-		var count: int = mini(rng.randi_range(fish.group_range.x, fish.group_range.y), 6 - int(counts.medium))
+		var fish: FishDefinition = catalog.medium_fish[rng.randi_range(0, catalog.medium_fish.size() - 1)]
+		var count: int = mini(rng.randi_range(fish.group_range.x, fish.group_range.y), mini(6 - int(counts.medium), 59 - total - reserved))
 		spawn.call(fish, count, 1)
 		timers.medium = rng.randf_range(5, 9)
 		total += count
 	if float(timers.large) <= 0 and int(counts.large) < 2 and total < 59 - reserved:
-		spawn.call(catalog.fish.golden_grouper if rng.randf() < 0.6 else catalog.fish.manta_ray, 1, 0)
+		var fish: FishDefinition = catalog.large_fish[rng.randi_range(0, catalog.large_fish.size() - 1)]
+		spawn.call(fish, 1, 0)
 		timers.large = rng.randf_range(25, 40)
 
 func start_reward() -> void:

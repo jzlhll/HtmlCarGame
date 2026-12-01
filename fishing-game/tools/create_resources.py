@@ -7,12 +7,12 @@ import wave
 
 ROOT = Path(__file__).resolve().parents[1]
 NETS = [
-    ("qingxi", "破网", 1, 64, 1.0, "aa8e6a"),
-    ("yinsuo", "粗绳网", 3, 80, 1.4, "c4ae84"),
-    ("liuying", "密织网", 5, 100, 1.8, "c9d8c4"),
-    ("yuelan", "银丝网", 8, 120, 2.2, "cfdeeb"),
-    ("leipo", "鎏金网", 12, 142, 2.7, "e7c57d"),
-    ("longxiao", "龙绡网", 18, 160, 3.2, "ddbbeb"),
+    ("qingxi", "破网", 6, 64, 0.55, "aa8e6a"),
+    ("yinsuo", "粗绳网", 9, 72, 0.66, "c4ae84"),
+    ("liuying", "密织网", 13, 80, 0.77, "c9d8c4"),
+    ("yuelan", "银丝网", 18, 88, 0.88, "cfdeeb"),
+    ("leipo", "鎏金网", 24, 96, 0.99, "e7c57d"),
+    ("longxiao", "龙绡网", 30, 104, 1.10, "ddbbeb"),
 ]
 NET_TEXTURES = ["cast_net_torn", "cast_net_hemp", "cast_net", "cast_net_silver", "cast_net_gold", "cast_net_dragon"]
 FISH = [
@@ -27,7 +27,19 @@ FISH = [
     ("golden_grouper", "金纹石斑", 280, .08, 600, "large", 1, 1, -1),
     ("manta_ray", "青翼鳐", 320, .07, 900, "large", 1, 1, 8),
     ("great_shark", "深海巨鲨", 470, .00002, 30000, "shark", 1, 1, -1),
-    ("starwing_bonus", "星翼宝鲂", 190, 1, 3600, "bonus", 1, 1, -1),
+    ("starwing_bonus", "星翼宝鲂", 190, 1, 1200, "bonus", 1, 1, -1),
+    ("green_chromis", "青绿雀鲷", 58, 0.46, 21, "school", 5, 9, 9),
+    ("lyretail_anthias", "霞光花鮨", 68, 0.38, 32, "school", 4, 7, 10),
+    ("banggai_cardinal", "银带天竺鲷", 74, 0.36, 36, "school", 3, 5, 11),
+    ("cleaner_wrasse", "蓝线裂唇鱼", 78, 0.34, 40, "school", 3, 6, 12),
+    ("royal_gramma", "紫金拟雀鲷", 88, 0.3, 52, "medium", 1, 2, 13),
+    ("flame_angelfish", "火焰神仙鱼", 98, 0.26, 68, "medium", 1, 2, 14),
+    ("reef_parrotfish", "青颊鹦嘴鱼", 165, 0.14, 220, "medium", 1, 1, 15),
+    ("yellow_boxfish", "黄点箱鲀", 114, 0.23, 86, "medium", 1, 1, 16),
+    ("copperband", "长吻镊口鱼", 130, 0.17, 145, "medium", 1, 2, 17),
+    ("yellowfin_tuna", "黄鳍金枪鱼", 250, 0.09, 480, "large", 1, 1, 18),
+    ("sailfish", "蓝帆旗鱼", 300, 0.075, 750, "large", 1, 1, 19),
+    ("ocean_sunfish", "翻车鱼", 335, 0.065, 1000, "large", 1, 1, 20),
 ]
 # 原图逐鱼检查后的像素边界，避免生成图的鳍条跨过等分线。
 ATLAS_REGIONS = [
@@ -35,35 +47,32 @@ ATLAS_REGIONS = [
     (0, 444, 427, 300), (435, 436, 395, 312), (830, 448, 424, 300),
     (0, 840, 398, 315), (409, 768, 430, 432), (842, 768, 412, 432),
 ]
+FISH_SPRITES = [
+    (sheet, region)
+    for sheet, regions in [
+        ("fish_atlas", ATLAS_REGIONS),
+        ("reef_fish", [
+            (37, 71, 555, 277), (613, 56, 611, 313), (22, 391, 556, 419),
+            (617, 522, 613, 154), (16, 867, 585, 326), (632, 821, 580, 389),
+        ]),
+        ("ocean_fish", [
+            (19, 72, 606, 277), (659, 49, 561, 282), (19, 400, 576, 366),
+            (607, 418, 636, 287), (9, 816, 720, 345), (755, 720, 474, 524),
+        ]),
+    ]
+    for region in regions
+]
 
 
-def main():
-    for tier, (short, name, cost, radius, factor, color) in enumerate(NETS, 1):
-        points = " ".join(f"{32 + 22 * math.cos(i * math.tau / 6):.2f},{32 + 22 * math.sin(i * math.tau / 6):.2f}" for i in range(6))
-        spokes = "".join(f'<path d="M32 32L{32 + 22 * math.cos(i * math.tau / 6):.2f} {32 + 22 * math.sin(i * math.tau / 6):.2f}"/>' for i in range(6))
-        (ROOT / f"assets/art/net_{short}.svg").write_text(f'<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64"><g fill="none" stroke="#{color}" stroke-width="1.5"><polygon points="{points}"/><circle cx="32" cy="32" r="12"/>{spokes}</g><circle cx="32" cy="32" r="4" fill="#{color}"/></svg>')
-        rgb = [int(color[i:i+2], 16) / 255 for i in (0, 2, 4)]
-        (ROOT / f"resources/nets/net_{short}.tres").write_text(f'''[gd_resource type="Resource" script_class="NetDefinition" load_steps=3 format=3]
-[ext_resource type="Script" path="res://scripts/gameplay/net_definition.gd" id="1"]
-[ext_resource type="Texture2D" path="res://assets/art/{NET_TEXTURES[tier - 1]}.png" id="2"]
-[resource]
-script = ExtResource("1")
-id = "net_{short}"
-display_name = "{name}"
-icon = ExtResource("2")
-tier = {tier}
-mesh_texture = ExtResource("2")
-coin_cost = {cost}
-radius = {float(radius)}
-probability_factor = {float(factor)}
-effect_theme = Color({rgb[0]}, {rgb[1]}, {rgb[2]}, 1)
-''')
-    atlas = ROOT / "assets/art/fish_atlas.png"
-    w, h = struct.unpack(">II", atlas.read_bytes()[16:24])
+
+def write_fish_resources():
     for fid, name, length, probability, value, kind, lo, hi, cell in FISH:
         if cell >= 0:
-            x, y, rw, rh = ATLAS_REGIONS[cell]
-            texture = f'''[ext_resource type="Texture2D" path="res://assets/art/fish_atlas.png" id="2"]
+            sheet, (x, y, rw, rh) = FISH_SPRITES[cell]
+            atlas = ROOT / f"assets/art/{sheet}.png"
+            with atlas.open("rb") as image:
+                w, h = struct.unpack(">II", image.read(24)[16:24])
+            texture = f'''[ext_resource type="Texture2D" path="res://assets/art/{sheet}.png" id="2"]
 [sub_resource type="AtlasTexture" id="FishTexture"]
 atlas = ExtResource("2")
 region = Rect2({x * w / 1254}, {y * h / 1254}, {rw * w / 1254}, {rh * h / 1254})
@@ -77,6 +86,11 @@ filter_clip = true
             steps = 3
         duration = {"school": (85, 120), "medium": (50, 80), "large": (43, 57), "shark": (75, 85), "bonus": (170, 185)}[kind]
         ratio = (.32, .21) if fid in ("pufferfish", "butterflyfish", "blue_tang") else (.36, .14)
+        ratio = {
+            "banggai_cardinal": (.32, .22), "cleaner_wrasse": (.41, .086),
+            "flame_angelfish": (.34, .25), "yellow_boxfish": (.34, .20),
+            "copperband": (.33, .22), "sailfish": (.37, .135), "ocean_sunfish": (.37, .30),
+        }.get(fid, ratio)
         if fid in ("manta_ray", "starwing_bonus"):
             ratio = (.34, .32)
         if fid == "starwing_bonus":
@@ -98,6 +112,37 @@ texture = {tex_ref}
 group_range = Vector2i({lo}, {hi})
 spawn_kind = "{kind}"
 ''')
+
+
+def main():
+    for tier, (short, name, cost, radius, factor, color) in enumerate(NETS, 1):
+        points = " ".join(f"{32 + 22 * math.cos(i * math.tau / 6):.2f},{32 + 22 * math.sin(i * math.tau / 6):.2f}" for i in range(6))
+        spokes = "".join(f'<path d="M32 32L{32 + 22 * math.cos(i * math.tau / 6):.2f} {32 + 22 * math.sin(i * math.tau / 6):.2f}"/>' for i in range(6))
+        (ROOT / f"assets/art/net_{short}.svg").write_text(f'<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64"><g fill="none" stroke="#{color}" stroke-width="1.5"><polygon points="{points}"/><circle cx="32" cy="32" r="12"/>{spokes}</g><circle cx="32" cy="32" r="4" fill="#{color}"/></svg>')
+        card_x = (tier - 1) % 3 * 512
+        card_y = (tier - 1) // 3 * 512
+        rgb = [int(color[i:i+2], 16) / 255 for i in (0, 2, 4)]
+        (ROOT / f"resources/nets/net_{short}.tres").write_text(f'''[gd_resource type="Resource" script_class="NetDefinition" load_steps=5 format=3]
+[ext_resource type="Script" path="res://scripts/gameplay/net_definition.gd" id="1"]
+[ext_resource type="Texture2D" path="res://assets/art/{NET_TEXTURES[tier - 1]}.png" id="2"]
+[ext_resource type="Texture2D" path="res://assets/art/net_cards.png" id="3"]
+[sub_resource type="AtlasTexture" id="CardIcon"]
+atlas = ExtResource("3")
+region = Rect2({card_x}, {card_y}, 512, 512)
+filter_clip = true
+[resource]
+script = ExtResource("1")
+id = "net_{short}"
+display_name = "{name}"
+icon = SubResource("CardIcon")
+tier = {tier}
+mesh_texture = ExtResource("2")
+coin_cost = {cost}
+radius = {float(radius)}
+probability_factor = {float(factor)}
+effect_theme = Color({rgb[0]}, {rgb[1]}, {rgb[2]}, 1)
+''')
+    write_fish_resources()
     random.seed(712)
     for name, frequency, seconds in [("fire", 180, .11), ("net", 520, .22), ("capture", 880, .36), ("coin", 1400, .20), ("ui", 650, .09), ("supply", 740, .32), ("warning", 1100, .30)]:
         samples = bytearray()

@@ -6,10 +6,10 @@ extends Resource
 @export var icon: Texture2D
 @export var tier: int = 1
 @export var mesh_texture: Texture2D
-@export var coin_cost: int = 1
+@export var coin_cost: int = 6
 @export var ammo_cost: int = 1
 @export var radius: float = 64.0
-@export var probability_factor: float = 1.0
+@export var probability_factor: float = 0.55
 @export var effect_theme: Color = Color.CYAN
 
 func freeze() -> Dictionary:
