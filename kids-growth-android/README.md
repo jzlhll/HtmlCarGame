@@ -1,21 +1,19 @@
 # 学习航站 · Android
 
-Kotlin + Android WebView 的离线游戏合集，提供英语空战、四季车途、低空穿越三个入口。首页按平板竖屏设计，横屏沿用可滚动布局；不改变三个网页工程独立开发和启动方式。
+本工程用 Kotlin + Android WebView 构建两个离线应用。英语空战独立版启动即进入游戏，系统返回键退出应用。学习航站合集提供英语空战、四季车途和低空穿越三个入口。两个应用使用独立的应用 ID，可以同时安装，账号、学习进度和时长记录分别保存在各自的应用内。
 
 ## 运行与编译
 
-使用 Android Studio 打开本目录，需要 JDK 17、Android SDK 36 与 Node.js 22 或更新版本。当前使用 AGP 8.13.2、Gradle 8.14.4、Kotlin 2.2.21，最低 Android 9（API 28）；设备还需支持 WebGL 2 和 Android WebView 的受限来源消息接口。
+使用 Android Studio 打开本目录，需要 JDK 17、Android SDK 36 与 Node.js 22 或更新版本。当前使用 AGP 8.13.2、Gradle 8.14.4、Kotlin 2.2.21。设备还需支持 WebGL 2 和 Android WebView 的受限来源消息接口。
 
-本机安装调试包的入口：
+| 应用 | 应用 ID | 最低 Android 版本 | 调试 APK 构建命令 |
+| --- | --- | --- | --- |
+| 英语空战 | `com.allan.englishaircombat` | Android 12（API 31） | `./gradlew :app:assembleEnglishAirCombatDebug` |
+| 学习航站 | `com.allan.gamehub` | Android 9（API 28） | `./gradlew :app:assembleHubDebug` |
 
-```bash
-cd kids-growth-android
-./gradlew assembleDebug
-```
+在 `kids-growth-android/` 执行对应命令。英语空战产物为 `app/build/outputs/apk/englishAirCombat/debug/app-englishAirCombat-debug.apk`，学习航站产物为 `app/build/outputs/apk/hub/debug/app-hub-debug.apk`。`./gradlew assembleDebug` 会构建两个版本。发布英语空战时，配置发布签名后可用 `./gradlew :app:bundleEnglishAirCombatRelease` 生成 AAB。
 
-输出为 `app/build/outputs/apk/debug/app-debug.apk`。发布时由使用者配置签名后使用相应 release 任务；仓库不保存签名文件、密码或本机 SDK 路径。
-
-`assemble`／`bundle`／`merge*Assets` 在整理 Android 资源前自动执行 `prepareGames`：
+英语空战变体通过 `prepareEnglishGame` 只整理英语空战所需的 Three.js、代码、词库及原生桥接，输出到 `app/build/generated/englishGameAssets/`。学习航站通过 `prepareGames` 整理合集资源：
 
 1. 校验三个网页工程的包版本、锁文件、依赖；缺依赖或锁文件不匹配时自动 `npm ci`。
 2. 使用低空穿越现有生成器准备固定模型，赛车及英语空战生成资源指纹；源码与本机功能保持，不套用赛车 Pages 的专用裁剪规则。

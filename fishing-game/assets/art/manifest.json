@@ -85,7 +85,7 @@
     "height": 1440,
     "alpha": false,
     "source": "OpenAI built-in image_gen.imagegen",
-    "processing": "以原海床为风格参考新绘远景；生成图 1672×941，按 16:9 输出 2560×1440 后经 TinyPNG 网站压缩"
+    "processing": "柔和漫射底光海床，1672×941 输出为 2560×1440。水面、光柱及焦散由运行时叠加；经 TinyPNG 网站压缩"
   },
   {
     "file": "assets/art/reef_plants.png",
@@ -126,5 +126,21 @@
     "alpha": true,
     "source": "OpenAI built-in image_gen.imagegen",
     "processing": "TinyPNG 网站压缩；六种鱼按各自轮廓配置 AtlasTexture 区域，运行时共用纹理"
+  },
+  {
+    "file": "assets/art/reef_fauna.png",
+    "width": 1254,
+    "height": 1254,
+    "alpha": true,
+    "source": "OpenAI built-in image_gen.imagegen",
+    "processing": "九种景深原型共用透明图集，按各自轮廓取样；经 TinyPNG 网站压缩"
+  },
+  {
+    "file": "assets/art/lanternfish.png",
+    "width": 512,
+    "height": 170,
+    "alpha": true,
+    "source": "OpenAI built-in image_gen.imagegen",
+    "processing": "透明侧视图等比缩小，保留侧腹发光器；经 TinyPNG 网站压缩"
   }
 ]

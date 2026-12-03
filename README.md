@@ -22,7 +22,7 @@ npm start
 
 也可双击各网页工程内的 `启动游戏.command`。端口、操作方式和资源准备流程见各自 README；同时运行时为赛车和英语空战指定不同的 `PORT`。
 
-Android 使用 Android Studio 打开 `kids-growth-android/`；编译时自动整理三个游戏，运行及每日管控规则见 [README.md](kids-growth-android/README.md)。
+Android 使用 Android Studio 打开 `kids-growth-android/`；可构建英语空战独立版（Android 12 起）或学习航站合集。打包命令及每日管控规则见 [README.md](kids-growth-android/README.md)。
 
 撑过20秒默认端口为 `5176`，启动方式同上；该工程独立运行，尚未接入 Android 容器及自动发布流程。
 

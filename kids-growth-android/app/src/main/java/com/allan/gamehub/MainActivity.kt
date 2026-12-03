@@ -97,10 +97,14 @@ class MainActivity : ComponentActivity() {
         WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG)
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
-                if (webView != null) showHome() else finish()
+                leaveGame()
             }
         })
-        showHome()
+        if (BuildConfig.ENGLISH_ONLY) openGame(GameId.ENGLISH) else showHome()
+    }
+
+    private fun leaveGame() {
+        if (BuildConfig.ENGLISH_ONLY || webView == null) finish() else showHome()
     }
 
     override fun onResume() {
@@ -180,7 +184,8 @@ class MainActivity : ComponentActivity() {
     private fun persistenceFailed() {
         storageBroken = true
         ledger.state(false, now())
-        if (webView != null) pauseGame(UsageStop.NONE, R.string.storage_failure) else showHome()
+        if (webView != null) pauseGame(UsageStop.NONE, R.string.storage_failure)
+        else if (!BuildConfig.ENGLISH_ONLY) showHome()
     }
 
     private fun showHome() {
@@ -236,15 +241,28 @@ class MainActivity : ComponentActivity() {
         updateLabels()
     }
 
+    private fun showGameError(message: Int) {
+        val dialog = android.app.AlertDialog.Builder(this)
+            .setMessage(message)
+            .setPositiveButton(R.string.close, null)
+            .create()
+        if (BuildConfig.ENGLISH_ONLY) dialog.setOnDismissListener { finish() }
+        dialog.show()
+    }
+
     @SuppressLint("SetJavaScriptEnabled")
     private fun openGame(game: GameId) {
         advance()
         if (storageBroken || !ledger.canOpen(game)) {
-            android.app.AlertDialog.Builder(this).setMessage(if (storageBroken) getString(R.string.storage_failure) else getString(if (ledger.clockInvalid) R.string.pause_clock else R.string.pause_quota)).setPositiveButton(R.string.close, null).show()
+            showGameError(when {
+                storageBroken -> R.string.storage_failure
+                ledger.clockInvalid -> R.string.pause_clock
+                else -> R.string.pause_quota
+            })
             return
         }
         if (!WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
-            android.app.AlertDialog.Builder(this).setMessage(R.string.webview_upgrade).setPositiveButton(R.string.close, null).show()
+            showGameError(R.string.webview_upgrade)
             return
         }
         speech.stop()
@@ -257,12 +275,14 @@ class MainActivity : ComponentActivity() {
         root.removeAllViews()
         studyLabel = null; studyProgress = null; dayLabel = null; quotaLabels.clear()
         val layout = column()
-        val toolbar = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(12), dp(4), dp(12), dp(4)); setBackgroundColor(Color.WHITE) }
-        toolbar.addView(button(getString(R.string.home), accent) { showHome() }, LinearLayout.LayoutParams(dp(86), dp(48)))
-        toolbar.addView(text(gameTitle(game), 17f, ink, true), LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(14) })
-        statusLabel = text("", 14f, accent, true)
-        toolbar.addView(statusLabel)
-        layout.addView(toolbar, LinearLayout.LayoutParams(-1, dp(60)))
+        if (!BuildConfig.ENGLISH_ONLY) {
+            val toolbar = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(12), dp(4), dp(12), dp(4)); setBackgroundColor(Color.WHITE) }
+            toolbar.addView(button(getString(R.string.home), accent) { showHome() }, LinearLayout.LayoutParams(dp(86), dp(48)))
+            toolbar.addView(text(gameTitle(game), 17f, ink, true), LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(14) })
+            statusLabel = text("", 14f, accent, true)
+            toolbar.addView(statusLabel)
+            layout.addView(toolbar, LinearLayout.LayoutParams(-1, dp(60)))
+        }
         val host = FrameLayout(this)
         gameHost = host
         val view = WebView(this)
@@ -290,8 +310,11 @@ class MainActivity : ComponentActivity() {
             }
             override fun onRenderProcessGone(view: WebView, detail: android.webkit.RenderProcessGoneDetail): Boolean {
                 if (view === webView) {
-                    ledger.state(false, now()); speech.stop(); destroyWebView(); showHome()
-                    android.app.AlertDialog.Builder(this@MainActivity).setMessage(R.string.renderer_error).setPositiveButton(R.string.close, null).show()
+                    ledger.state(false, now())
+                    speech.stop()
+                    destroyWebView()
+                    if (!BuildConfig.ENGLISH_ONLY) showHome()
+                    showGameError(R.string.renderer_error)
                 }
                 return true
             }
@@ -335,7 +358,7 @@ class MainActivity : ComponentActivity() {
         val loadingContent = column().apply { gravity = Gravity.CENTER; setPadding(dp(24), dp(24), dp(24), dp(24)) }
         loadingContent.addView(ProgressBar(this))
         loadingContent.addView(text(getString(R.string.connecting_game), 18f, ink), spaced(18))
-        loadingContent.addView(button(getString(R.string.back_home), accent) { showHome() }, spaced(18))
+        loadingContent.addView(button(getString(R.string.back_home), accent) { leaveGame() }, spaced(18))
         loading.addView(loadingContent, FrameLayout.LayoutParams(-1, -2, Gravity.CENTER))
         host.addView(loading, FrameLayout.LayoutParams(-1, -1))
         loadingPanel = loading
@@ -368,7 +391,7 @@ class MainActivity : ComponentActivity() {
         if (!storageBroken && game != null && ledger.canOpen(game)) {
             content.addView(button(getString(R.string.continue_game), accent) { resumeGame() }, spaced(22))
         }
-        content.addView(button(getString(R.string.back_home), muted) { showHome() }, spaced(10))
+        content.addView(button(getString(R.string.back_home), muted) { leaveGame() }, spaced(10))
         overlay.addView(content, FrameLayout.LayoutParams(if (resources.configuration.screenWidthDp > 560) dp(480) else -1, -2, Gravity.CENTER).apply { leftMargin = dp(24); rightMargin = dp(24) })
         gameHost?.addView(overlay, FrameLayout.LayoutParams(-1, -1))
         pausePanel = overlay

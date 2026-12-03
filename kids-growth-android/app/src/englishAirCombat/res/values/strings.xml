@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">@string/game_english</string>
+    <string name="back_home">退出英语空战</string>
+    <string name="pause_connection">暂时收不到游戏状态，已停止计时。可以点击继续重试，或退出后重新打开英语空战。</string>
+    <string name="pause_new_day">新的一天开始了，今天的学习时间已重新计时。</string>
+    <string name="page_error">本地游戏资源未能加载，请退出后重新打开英语空战。</string>
+</resources>

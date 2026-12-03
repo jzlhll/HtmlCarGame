@@ -20,6 +20,10 @@
 
 以设备本地日历日计，实际作答过的新词在次日到期；到期时独立答对，下次间隔依次延至 3、7、14、30 天。答错或揭晓后次日再练，仅超时未作答沿用原计划。同词同一天最多推进一档。局末按本局标识写入，预习回忆独立于战斗成绩。
 
+## Android 独立版
+
+支持 Android 12（API 31）及以上。在仓库的 `kids-growth-android/` 目录执行 `./gradlew :app:assembleEnglishAirCombatDebug` 可生成离线 APK。构建环境和产物路径见 [README.md](../kids-growth-android/README.md#运行与编译)。
+
 ## 本机运行
 
 ```bash

@@ -4,7 +4,7 @@ export function installAndroidHost({game, ui, input, audio, kind, pauseClock = (
   if (!bridge || typeof bridge.postMessage !== 'function') {
     const failure = document.createElement('div');
     failure.className = 'android-host-failure';
-    failure.textContent = '游戏与应用的连接未建立，请返回首页后重新进入。';
+    failure.textContent = '游戏与应用的连接未建立，请退出游戏后重新进入。';
     document.body.append(failure);
     console.error('Android host bridge is unavailable');
     return;

@@ -153,7 +153,7 @@ func _physics_process(delta: float) -> void:
 		fish.simulate(delta, reduced, shark_position, shots.water)
 		if fish.tidal:
 			current = maxf(current, smoothstep(0.0, 1.3, fish.age) * (1.0 - smoothstep(9.5, 13.0, fish.age)))
-	seabed.simulate(delta, reduced, current)
+	seabed.simulate(delta, clock, reduced, current)
 	fishes = fishes.filter(_keep_fish)
 	shots.simulate(delta, fishes, _resolve_net)
 	director.simulate(delta, hud.basket_open, fishes, catalog, rng, _spawn)
@@ -397,6 +397,7 @@ func _apply_settings() -> void:
 	effects.reduce_flash = bool(economy.data.settings.reduce_flash)
 	effects.low_quality = economy.data.settings.quality == "low"
 	seabed.low_quality = effects.low_quality
+	seabed.simulate(0.0, clock, effects.reduce_flash, 0.0)
 	cannon.reduce_flash = effects.reduce_flash
 	AudioServer.set_bus_volume_db(0, linear_to_db(maxf(0.0001, float(economy.data.settings.volume))))
 
