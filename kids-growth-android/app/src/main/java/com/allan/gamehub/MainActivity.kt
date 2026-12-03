@@ -31,6 +31,7 @@ import androidx.activity.OnBackPressedCallback
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.webkit.WebResourceErrorCompat
 import androidx.webkit.WebViewAssetLoader
 import androidx.webkit.WebViewClientCompat
@@ -50,7 +51,6 @@ class MainActivity : ComponentActivity() {
     private var webView: WebView? = null
     private var gameHost: FrameLayout? = null
     private var pausePanel: View? = null
-    private var statusLabel: TextView? = null
     private var studyLabel: TextView? = null
     private var studyProgress: ProgressBar? = null
     private var dayLabel: TextView? = null
@@ -83,9 +83,12 @@ class MainActivity : ComponentActivity() {
         root = FrameLayout(this).apply { setBackgroundColor(pageBackground) }
         setContentView(root)
         ViewCompat.setOnApplyWindowInsetsListener(root) { view, insets ->
-            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
-            view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
-            insets
+            // 容器统一预留系统栏、屏幕缺口和键盘的占用区域，网页按剩余高度布局。
+            val occupied = insets.getInsets(
+                WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout() or WindowInsetsCompat.Type.ime()
+            )
+            view.setPadding(occupied.left, occupied.top, occupied.right, occupied.bottom)
+            WindowInsetsCompat.CONSUMED
         }
         WindowCompat.getInsetsController(window, root).isAppearanceLightStatusBars = true
         hub = application as GameHubApplication
@@ -195,8 +198,11 @@ class MainActivity : ComponentActivity() {
         root.removeAllViews()
         gameHost = null
         pausePanel = null
-        statusLabel = null
         hostPaused = false
+        WindowCompat.getInsetsController(window, root).apply {
+            systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_DEFAULT
+            show(WindowInsetsCompat.Type.navigationBars())
+        }
         window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         quotaLabels.clear()
         val scroll = ScrollView(this).apply { isFillViewport = true; clipToPadding = false }
@@ -274,14 +280,9 @@ class MainActivity : ComponentActivity() {
         lastBridgeAt = now()
         root.removeAllViews()
         studyLabel = null; studyProgress = null; dayLabel = null; quotaLabels.clear()
-        val layout = column()
-        if (!BuildConfig.ENGLISH_ONLY) {
-            val toolbar = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(12), dp(4), dp(12), dp(4)); setBackgroundColor(Color.WHITE) }
-            toolbar.addView(button(getString(R.string.home), accent) { showHome() }, LinearLayout.LayoutParams(dp(86), dp(48)))
-            toolbar.addView(text(gameTitle(game), 17f, ink, true), LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(14) })
-            statusLabel = text("", 14f, accent, true)
-            toolbar.addView(statusLabel)
-            layout.addView(toolbar, LinearLayout.LayoutParams(-1, dp(60)))
+        WindowCompat.getInsetsController(window, root).apply {
+            systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            hide(WindowInsetsCompat.Type.navigationBars())
         }
         val host = FrameLayout(this)
         gameHost = host
@@ -352,8 +353,7 @@ class MainActivity : ComponentActivity() {
             } catch (error: Exception) { android.util.Log.w("GameHub", "Invalid game bridge message", error) }
         }
         host.addView(view, FrameLayout.LayoutParams(-1, -1))
-        layout.addView(host, LinearLayout.LayoutParams(-1, 0, 1f))
-        root.addView(layout, FrameLayout.LayoutParams(-1, -1))
+        root.addView(host, FrameLayout.LayoutParams(-1, -1))
         val loading = FrameLayout(this).apply { setBackgroundColor(pageBackground); isClickable = true }
         val loadingContent = column().apply { gravity = Gravity.CENTER; setPadding(dp(24), dp(24), dp(24), dp(24)) }
         loadingContent.addView(ProgressBar(this))
@@ -364,7 +364,6 @@ class MainActivity : ComponentActivity() {
         loadingPanel = loading
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         view.loadUrl(game.entryUrl)
-        updateLabels()
     }
 
     private fun allowedResource(game: GameId, uri: Uri): Boolean {
@@ -442,7 +441,6 @@ class MainActivity : ComponentActivity() {
             !daily.unlocked -> getString(R.string.locked)
             else -> getString(R.string.quota_remaining, duration(daily.remaining(game)))
         }
-        ledger.game?.let { game -> statusLabel?.text = getString(if (game == GameId.ENGLISH) R.string.study_toolbar else R.string.quota_toolbar, duration(daily.remaining(game))) }
     }
 
     private fun gameTitle(game: GameId): String = getString(when (game) { GameId.ENGLISH -> R.string.game_english; GameId.CAR -> R.string.game_car; GameId.FLIGHT -> R.string.game_flight })
